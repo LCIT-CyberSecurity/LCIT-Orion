@@ -123,7 +123,7 @@ def test_dns_failure_stays_a_visible_error(monkeypatch):
     assert observation["evidence"]["error"] == "[exception] host missing.example.test has no DNS records"
 
 
-def test_ssh_scan_reports_nothing_for_ports_without_ssh_server(monkeypatch):
+def test_ssh_scan_keeps_no_service_and_observed_results(monkeypatch):
     from orion_app.workers import child
 
     answers = {
@@ -139,9 +139,11 @@ def test_ssh_scan_reports_nothing_for_ports_without_ssh_server(monkeypatch):
     config = {"settings": {"ports": [22], "retries": 1}, "targets": ["192.0.2.1", "192.0.2.2"],
               "policies": [{"name": "p", "content": POLICY}]}
     observations, targets = child.scan_ssh(config, cancel, lambda name, data: events.append((name, data)))
-    assert [o["target"] for o in observations] == ["192.0.2.2"]
-    assert observations[0]["verdict"] == "compliant"
-    assert observations[0]["evidence"]["security_grade"] == "A"
+    assert [o["target"] for o in observations] == ["192.0.2.1", "192.0.2.2"]
+    assert observations[0]["status"] == "no_service"
+    assert observations[0]["verdict"] == "indeterminate"
+    assert observations[1]["verdict"] == "compliant"
+    assert observations[1]["evidence"]["security_grade"] == "A"
     assert targets == ["192.0.2.1", "192.0.2.2"]
     assert calls == ["192.0.2.1", "192.0.2.1", "192.0.2.2"]  # one retry for the silent port, as configured
     assert [d["hosts_done"] for name, d in events if name == "host_done"] == [1, 2]

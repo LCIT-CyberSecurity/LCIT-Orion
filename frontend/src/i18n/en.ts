@@ -460,6 +460,7 @@ export const en = {
   "ssh.gradeHint": "Grade relative to the selected SSH policy and observed findings.",
   "ssh.auditLimits": "Unauthenticated audit; authentication and rate-limit tests are not performed.",
   "ssh.noObservation": "No SSH handshake observation was recorded. This does not prove that no SSH service is present.",
+  "ssh.status.noService": "No SSH service responded from this probe.",
   "run.hosts": "hosts",
   "run.nonCompliant": "Non-compliant endpoints",
   "run.noTls": "No TLS service was found on the scanned ports. This is neither a success nor a compliance result.",

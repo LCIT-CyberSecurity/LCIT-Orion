@@ -222,7 +222,7 @@ export default function RunDetail() {
         {run.ssh_observations?.length ? <DataTable rows={run.ssh_observations} rowKey={(r) => `${r.target}:${r.port}`} columns={[
           { key: "target", header: "Target", values: (r) => [r.target], render: (r) => r.target },
           { key: "port", header: "TCP", values: (r) => [String(r.port)], render: (r) => r.port },
-          { key: "status", header: "Probe", values: (r) => [r.status], render: (r) => r.status },
+          { key: "status", header: "Probe", values: (r) => [r.status], render: (r) => r.status === "no_service" ? t("ssh.status.noService" as never) : r.status },
           { key: "grade", header: t("ssh.grade" as never), values: (r) => [sshGrade(r, run.findings) ?? "NOT_EVALUATED"], sort: (r) => sshGradeRank(sshGrade(r, run.findings)), render: (r) => <GradeBadge grade={sshGrade(r, run.findings)} title={t("ssh.gradeHint" as never)} /> },
           { key: "banner", header: "Banner", values: (r) => [r.banner], render: (r) => <code className="text-xs">{r.banner || "—"}</code> },
           { key: "fingerprints", header: "Host key fingerprints", values: (r) => Object.values(r.fingerprints).map(String), render: (r) => <code className="break-all text-xs">{Object.entries(r.fingerprints).map(([key, value]) => `${key}: ${String(value)}`).join(" · ") || "—"}</code> },
