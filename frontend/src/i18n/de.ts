@@ -461,6 +461,7 @@ export const de: Messages = {
   "ssh.gradeHint": "Note auf Grundlage der ausgewählten SSH-Richtlinie und der beobachteten Befunde.",
   "ssh.auditLimits": "Nicht authentifizierte Prüfung; Authentifizierung und Rate-Limit-Tests werden nicht durchgeführt.",
   "ssh.noObservation": "Es wurde kein SSH-Handshake beobachtet. Dies beweist nicht, dass kein SSH-Dienst vorhanden ist.",
+  "ssh.status.noService": "Von dieser Sonde hat kein SSH-Dienst geantwortet.",
   "run.hosts": "Hosts",
   "run.nonCompliant": "Nicht konforme Endpunkte",
   "run.noTls": "Auf den gescannten Ports wurde kein TLS-Dienst gefunden. Das ist weder ein Erfolg noch ein Konformitätsergebnis.",

@@ -50,10 +50,9 @@ def scan_ssh(config: dict, cancel, emit):
                     break
                 observation = audit_target(target, int(port), int(settings.get("timeout_seconds", 2)))
             done += 1
-            if observation.get("status") == "no_service":
-                # no SSH server answered: nothing to audit, so nothing is reported for this port
-                emit("host_done", {"target": target, "hosts_done": done, "hosts_total": total})
-                continue
+            # Keep negative and inconclusive probe outcomes in the run. Dropping no_service
+            # made a target that refused TCP/22 indistinguishable from SSH not being run;
+            # a result from another network vantage may legitimately differ.
             verdicts = {p["name"]: evaluate_ssh_policy(observation, p["content"]) for p in policies}
             values = set(verdicts.values())
             observation.update({"target": target, "port": int(port), "verdict": (

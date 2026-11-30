@@ -461,6 +461,7 @@ export const fr: Messages = {
   "ssh.gradeHint": "Note relative à la politique SSH sélectionnée et aux constats observés.",
   "ssh.auditLimits": "Audit non authentifié ; l’authentification et les tests de limitation de débit ne sont pas effectués.",
   "ssh.noObservation": "Aucune négociation SSH n’a été observée. Cela ne prouve pas l’absence d’un service SSH.",
+  "ssh.status.noService": "Aucun service SSH n’a répondu depuis cette sonde.",
   "run.hosts": "hôtes",
   "run.nonCompliant": "Points d'accès non conformes",
   "run.noTls": "Aucun service TLS n'a été trouvé sur les ports scannés. Ce n'est ni un succès ni un résultat de conformité.",

@@ -11,7 +11,10 @@ const run = {
   initiated_by: "u", summary: null, reports: [], endpoints: [], policy_versions: [], trust_stores: [], skipped_hosts: [], findings: [
     { finding_id: "SSH_WEAK_CIPHER", title: "Weak SSH Cipher Offered", severity: "high", status: "KO", category: "SSH", evidence: "aes128-cbc", remediation: "Remove the weak cipher.", affected_endpoint_ids: ["192.0.2.5:22/tcp"] },
   ],
-  ssh_observations: [{ target: "192.0.2.5", port: 22, status: "observed", verdict: "non_compliant", banner: "SSH-2.0-test", algorithms: { encryption: ["aes128-cbc"] }, host_keys: [], fingerprints: {}, evidence: {} }],
+  ssh_observations: [
+    { target: "192.0.2.5", port: 22, status: "observed", verdict: "non_compliant", banner: "SSH-2.0-test", algorithms: { encryption: ["aes128-cbc"] }, host_keys: [], fingerprints: {}, evidence: {} },
+    { target: "195.221.22.131", port: 22, status: "no_service", verdict: "indeterminate", banner: "", algorithms: {}, host_keys: [], fingerprints: {}, evidence: { error: "Connection refused" } },
+  ],
 };
 
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: { id: "u", role: "USER" }, atLeast: () => false }) }));
@@ -31,5 +34,7 @@ describe("SSH grade in scan details", () => {
     expect(within(table!).getByText("D", { selector: ".security-grade" })).toHaveClass("grade-d");
     expect(within(table!).getByRole("button", { name: /Grade/ })).toBeInTheDocument();
     expect(within(table!).getAllByRole("button", { name: "Filter" }).length).toBeGreaterThan(0);
+    expect(within(table!).getByText("195.221.22.131")).toBeInTheDocument();
+    expect(within(table!).getByText("No SSH service responded from this probe.")).toBeInTheDocument();
   });
 });
