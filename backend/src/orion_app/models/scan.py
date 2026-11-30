@@ -222,6 +222,10 @@ class RunIpsecObservation(Base):
 class RunSshObservation(Base):
     """Unauthenticated SSH handshake evidence, separate from TLS endpoints and grades."""
     __tablename__ = "run_ssh_observations"
+    __table_args__ = (CheckConstraint(
+        "status IN ('observed','no_service','timeout','filtered','error')",
+        name="ck_ssh_observation_status",
+    ),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("scan_runs.id", ondelete="CASCADE"), index=True)
