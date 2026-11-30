@@ -97,13 +97,22 @@ def _fake_ssh_audit(monkeypatch, stdout: str, returncode: int = 1):
 
 @pytest.mark.parametrize("message", [
     "\x1b[0;31m[exception] cannot connect to 192.0.2.1 port 22: [Errno 111] Connection refused\x1b[0m\n",
-    "\x1b[0;31m[exception] cannot connect to 192.0.2.1 port 22: timed out\x1b[0m\n",
     "[exception] did not receive banner.\n",
 ])
 def test_port_without_ssh_server_is_reported_as_no_service(monkeypatch, message):
     _fake_ssh_audit(monkeypatch, message)
     observation = audit_target("192.0.2.1", 22, 2)
     assert observation["status"] == "no_service"
+    assert "\x1b" not in observation["evidence"]["error"]
+
+
+def test_ssh_timeout_is_indeterminate_not_no_service(monkeypatch):
+    _fake_ssh_audit(
+        monkeypatch,
+        "\x1b[0;31m[exception] cannot connect to 192.0.2.1 port 22: timed out\x1b[0m\n",
+    )
+    observation = audit_target("192.0.2.1", 22, 2)
+    assert observation["status"] == "timeout"
     assert "\x1b" not in observation["evidence"]["error"]
 
 
