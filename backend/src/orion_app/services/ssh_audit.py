@@ -8,9 +8,10 @@ import subprocess
 from typing import Any
 
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
-# ssh-audit failures meaning nothing speaks SSH on the port (closed, filtered, unreachable or another protocol).
-# The caller reports these as "no SSH service", not as a probe error; DNS failures stay errors.
-NO_SSH_SERVICE_MESSAGES = ("cannot connect to", "did not receive banner")
+# Refusal and a non-SSH banner are evidence that the port did not expose SSH.
+# A silent timeout is indeterminate: it may be caused by filtering or reachability.
+NO_SSH_SERVICE_MESSAGES = ("connection refused", "did not receive banner")
+SSH_TIMEOUT_MESSAGES = ("timed out", "timeout")
 
 
 def validate_ssh_profile(content: dict[str, Any]) -> None:
@@ -161,7 +162,12 @@ def audit_target(target: str, port: int, timeout_seconds: int = 2) -> dict[str, 
     except json.JSONDecodeError:
         # ssh-audit prints its "[exception] …" line on stdout, in colour, instead of JSON
         err = ANSI_ESCAPE.sub("", f"{result.stdout}\n{result.stderr}").strip()[:1000]
-        status = "no_service" if any(term in err for term in NO_SSH_SERVICE_MESSAGES) else "error"
+        if any(term in err.lower() for term in SSH_TIMEOUT_MESSAGES):
+            status = "timeout"
+        elif any(term in err.lower() for term in NO_SSH_SERVICE_MESSAGES):
+            status = "no_service"
+        else:
+            status = "error"
         return {"status": status, "evidence": {"engine": "ssh-audit", "exit_code": result.returncode, "error": err}}
     if isinstance(parsed, list):
         parsed = parsed[0] if parsed else {}
