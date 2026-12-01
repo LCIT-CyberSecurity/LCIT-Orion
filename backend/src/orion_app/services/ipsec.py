@@ -121,7 +121,7 @@ def parse_ike_scan(stdout: str, version: str, port: int) -> dict[str, Any]:
     line = lines[0]
     version_match = re.search(r"\bversion\s*=\s*(\d+)\.", line, re.I)
     if not version_match:
-        if version == "IKEv2" and re.search(r"\\bIKEv2\\b", line):
+        if version == "IKEv2" and re.search(r"\bIKEv2\b", line):
             return {
                 "status": "observed",
                 "port": port,
