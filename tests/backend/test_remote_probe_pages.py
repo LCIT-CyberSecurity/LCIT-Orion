@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -61,6 +61,7 @@ def test_empty_result_page_cannot_advance_the_cursor() -> None:
         _validate_result_page({"events": [], "next_cursor": 12}, 7)
 
     assert error.value.status_code == 502
+
 
 def test_probe_result_cannot_reference_another_probes_task() -> None:
     probe_id, other_probe_id, task_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
