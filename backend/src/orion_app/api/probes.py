@@ -562,14 +562,41 @@ def disable_probe(
 
 @router.post("/{probe_id}/revoke")
 def revoke_probe(
-    probe_id: uuid.UUID, db: DbDependency, user: AdministratorDependency
+    probe_id: uuid.UUID,
+    request: Request,
+    db: DbDependency,
+    user: AdministratorDependency,
 ) -> dict:
     probe = get_or_404(db, RemoteProbe, probe_id, "Probe")
     probe.status = "revoked"
-    probe.encrypted_token = ""
     audit.record(
         db,
         "remote_probe.revoke",
+        actor=user,
+        resource_type="remote_probe",
+        resource_id=probe.id,
+        detail={"remote_revocation_pending": bool(probe.encrypted_token)},
+    )
+    db.commit()
+
+    if not probe.encrypted_token:
+        return _probe_out(probe)
+
+    client = _client(probe, request.app.state.settings)
+    try:
+        client.revoke()
+    except ProbeConnectionError:
+        raise HTTPException(
+            502,
+            "Probe is revoked centrally, but local revocation is pending; retry when reachable",
+        ) from None
+    finally:
+        client.close()
+
+    probe.encrypted_token = ""
+    audit.record(
+        db,
+        "remote_probe.revoke_confirmed",
         actor=user,
         resource_type="remote_probe",
         resource_id=probe.id,

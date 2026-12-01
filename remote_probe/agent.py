@@ -8,6 +8,7 @@ import json
 import os
 import secrets
 import threading
+import uuid
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -64,9 +65,12 @@ class ProbeAgent:
         self._pairing_code_hash = pairing_code_hash
         self._pairing_expires_at = pairing_expires_at
         self._pairing_failures = 0
+        self._revoked = False
         self._load_credential()
-        if not self._token_hash and (
-            not self._pairing_code_hash or self._pairing_expires_at <= 0
+        if (
+            not self._token_hash
+            and (not self._pairing_code_hash or self._pairing_expires_at <= 0)
+            and not self._revoked
         ):
             raise ValueError("configure a credential or an expiring pairing code")
         self.allowed_networks = tuple(allowed_networks)
@@ -94,16 +98,19 @@ class ProbeAgent:
     def token_digest(token: str) -> str:
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-    def authenticate(self, token: str) -> bool:
-        return bool(self._token_hash) and hmac.compare_digest(
-            self.token_digest(token), self._token_hash
+    def authenticate(self, token: str, *, allow_revoked: bool = False) -> bool:
+        return (
+            (allow_revoked or not self._revoked)
+            and bool(self._token_hash)
+            and hmac.compare_digest(self.token_digest(token), self._token_hash)
         )
 
     def pair(self, pairing_code: Any) -> str | None:
         """Exchange an expiring, single-use setup code for the installation credential."""
         with self._lock:
             if (
-                not isinstance(pairing_code, str)
+                self._revoked
+                or not isinstance(pairing_code, str)
                 or not self._pairing_code_hash
                 or datetime.now(UTC).timestamp() > self._pairing_expires_at
                 or self._pairing_failures >= 5
@@ -132,6 +139,7 @@ class ProbeAgent:
             raise RuntimeError("probe credential state is corrupt") from None
         token_hash = stored.get("token_hash", "")
         pairing_hash = stored.get("pairing_code_hash", "")
+        revoked = stored.get("revoked", False)
         if (
             not isinstance(token_hash, str)
             or (
@@ -149,13 +157,15 @@ class ProbeAgent:
                     or any(c not in "0123456789abcdef" for c in pairing_hash)
                 )
             )
+            or not isinstance(revoked, bool)
         ):
             raise RuntimeError("probe credential state is invalid")
         self._token_hash = token_hash
         self._pairing_code_hash = pairing_hash
         self._pairing_expires_at = int(stored.get("pairing_expires_at", 0))
         self._pairing_failures = int(stored.get("pairing_failures", 0))
-        if not self._token_hash and not self._pairing_code_hash:
+        self._revoked = revoked
+        if not self._token_hash and not self._pairing_code_hash and not self._revoked:
             raise RuntimeError("probe has no usable pairing or API credential")
 
     def _save_credential(self) -> None:
@@ -166,6 +176,7 @@ class ProbeAgent:
                 "pairing_code_hash": self._pairing_code_hash,
                 "pairing_expires_at": self._pairing_expires_at,
                 "pairing_failures": self._pairing_failures,
+                "revoked": self._revoked,
             },
             separators=(",", ":"),
         )
@@ -209,7 +220,22 @@ class ProbeAgent:
         for path in self.tasks_dir.glob("*.json"):
             try:
                 task = json.loads(path.read_text(encoding="utf-8"))
-                if task.get("status") == "running":
+                if self._revoked and task.get("status") in {"queued", "running"}:
+                    try:
+                        task_id = str(uuid.UUID(str(task.get("task_id", ""))))
+                    except (ValueError, TypeError, AttributeError):
+                        continue
+                    if path.stem != task_id:
+                        continue
+                    task.update(
+                        status=(
+                            "cancelled" if task["status"] == "queued" else "interrupted"
+                        ),
+                        finished_at=datetime.now(UTC).isoformat(),
+                        error="Probe revoked before this task could finish",
+                    )
+                    self._write_task(task)
+                elif task.get("status") == "running":
                     task.update(
                         status="interrupted", finished_at=datetime.now(UTC).isoformat()
                     )
@@ -245,6 +271,8 @@ class ProbeAgent:
             result=None,
         )
         with self._lock:
+            if self._revoked:
+                raise TaskValidationError("probe has been revoked")
             existing = self._read_task(task["task_id"])
             if existing is not None:
                 stable_existing = {
@@ -322,7 +350,7 @@ class ProbeAgent:
                 self._schedule_next_queued()
 
     def _schedule_next_queued(self) -> None:
-        if not self._has_capacity():
+        if self._revoked or not self._has_capacity():
             return
         for path in self.tasks_dir.glob("*.json"):
             try:
@@ -334,7 +362,7 @@ class ProbeAgent:
                 return
 
     def _has_capacity(self) -> bool:
-        if self._active >= 512:
+        if self._revoked or self._active >= 512:
             return False
         pending_bytes = (
             self.spool.path.stat().st_size if self.spool.path.exists() else 0
@@ -346,6 +374,8 @@ class ProbeAgent:
 
     def resume_queued(self) -> None:
         with self._lock:
+            if self._revoked:
+                return
             while self._has_capacity():
                 before = self._active
                 self._schedule_next_queued()
@@ -362,11 +392,13 @@ class ProbeAgent:
                 return None
             if task.get("status") == "queued":
                 future = self._futures.get(task_id)
-                if future and future.cancel():
+                if future is None or future.cancel():
                     task.update(
-                        status="cancelled", finished_at=datetime.now(UTC).isoformat()
+                        status="cancelled",
+                        finished_at=datetime.now(UTC).isoformat(),
                     )
-                    self._active -= 1
+                    if future is not None:
+                        self._active -= 1
                     self._futures.pop(task_id, None)
                     self._cancel.pop(task_id, None)
                     self._write_task(task)
@@ -385,6 +417,29 @@ class ProbeAgent:
             if cancel:
                 cancel.set()
             return task
+
+    def revoke(self) -> None:
+        """Persist revocation and request cancellation of queued or running work."""
+        with self._lock:
+            self._revoked = True
+            self._pairing_code_hash = ""
+            self._pairing_expires_at = 0
+            self._save_credential()
+            task_ids = []
+            for path in self.tasks_dir.glob("*.json"):
+                try:
+                    task = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError, TypeError):
+                    continue
+                if task.get("status") in {"queued", "running"}:
+                    try:
+                        task_id = str(uuid.UUID(str(task.get("task_id", ""))))
+                    except (ValueError, TypeError, AttributeError):
+                        continue
+                    if path.stem == task_id:
+                        task_ids.append(task_id)
+            for task_id in task_ids:
+                self.cancel(task_id)
 
     def close(self) -> None:
         with self._lock:
