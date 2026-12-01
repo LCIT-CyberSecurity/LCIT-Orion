@@ -512,14 +512,14 @@ def sync_probe(
             except IntegrityError:
                 pass
         if task_id and task and payload.get("status") in {
-                "completed",
-                "failed",
-                "cancelled",
-                "interrupted",
-            }:
-                task.status = payload["status"]
-                task.error = str(payload.get("error", ""))[:80]
-                task.finished_at = datetime.now(UTC)
+            "completed",
+            "failed",
+            "cancelled",
+            "interrupted",
+        }:
+            task.status = payload["status"]
+            task.error = str(payload.get("error", ""))[:80]
+            task.finished_at = datetime.now(UTC)
     if events:
         probe.pending_ack_cursor = next_cursor
     probe.last_seen_at = datetime.now(UTC)
