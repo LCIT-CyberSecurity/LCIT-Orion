@@ -103,7 +103,13 @@ export function TrustAuthorities({ cert, setCert }: { cert: Content; setCert: (p
 function ServiceIdentificationProfileForm({ value, onChange }: { value: Content; onChange: (c: Content) => void }) {
   const { t } = useI18n();
   const settings = value ?? {};
+  const nse = settings.nse ?? {};
+  const nseScripts = Array.isArray(nse.scripts) ? (nse.scripts as string[]) : [];
   const patch = (key: string, next: unknown) => onChange({ ...settings, [key]: next });
+  const patchNse = (key: string, next: unknown) => patch("nse", { ...nse, [key]: next });
+  const toggleScript = (script: string) => {
+    patchNse("scripts", nseScripts.includes(script) ? nseScripts.filter((item) => item !== script) : [...nseScripts, script]);
+  };
   return <div className="space-y-3 rounded-sm border border-hairline p-3">
     <h4 className="text-sm font-medium">{t("service.profileTitle" as never)}</h4>
     <div className="grid gap-3 sm:grid-cols-2">
@@ -114,6 +120,18 @@ function ServiceIdentificationProfileForm({ value, onChange }: { value: Content;
       <Field label={t("service.parallelism" as never)}><Input type="number" min={1} max={10} value={settings.max_parallelism ?? 5} onChange={(e) => patch("max_parallelism", Number(e.target.value))} /></Field>
     </div>
     <p className="text-xs text-muted">{t("service.profileHint" as never)}</p>
+    <div className="space-y-3 border-t border-hairline pt-3">
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={nse.enabled ?? false} onChange={(e) => patchNse("enabled", e.target.checked)} />{t("nse.enable" as never)}</label>
+      {nse.enabled && <>
+        {(["smb2-time", "smb2-capabilities"] as const).map((script) => <label key={script} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={nseScripts.includes(script)} onChange={() => toggleScript(script)} /><code>{script}</code></label>)}
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label={t("nse.maxTargets" as never)}><Input type="number" min={1} max={64} value={nse.max_targets ?? 32} onChange={(e) => patchNse("max_targets", Number(e.target.value))} /></Field>
+          <Field label={t("nse.timeout" as never)}><Input type="number" min={3} max={30} value={nse.timeout_seconds ?? 12} onChange={(e) => patchNse("timeout_seconds", Number(e.target.value))} /></Field>
+          <Field label={t("nse.parallelism" as never)}><Input type="number" min={1} max={4} value={nse.max_parallelism ?? 2} onChange={(e) => patchNse("max_parallelism", Number(e.target.value))} /></Field>
+        </div>
+        <p className="text-xs text-muted">{t("nse.limits" as never)}</p>
+      </>}
+    </div>
   </div>;
 }
 

@@ -7,11 +7,17 @@ import logging
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("orion_app.service_identification")
 SOURCE = "Nmap -sV service probe"
+
+
+def _clean(value: str, limit: int = 256) -> str:
+    text = "".join(char if char in "\t\n" or ord(char) >= 32 and ord(char) != 127 else " " for char in value)
+    return " ".join(text.split())[:limit]
 
 
 def _targets(passes: list[dict], limit: int) -> tuple[list[tuple[str, str]], int]:
@@ -33,7 +39,7 @@ def _targets(passes: list[dict], limit: int) -> tuple[list[tuple[str, str]], int
 def _service_args(strategy: str, target: str, ports: list[int] | None, port_spec: str,
                   max_parallelism: int, host_timeout: int) -> list[str]:
     args = ["nmap", "-n", "-sV", "--max-retries", "0", "--host-timeout", f"{host_timeout}s",
-            "--max-parallelism", str(max_parallelism), "--open", "-oX", "-"]
+            "--max-parallelism", str(max_parallelism), "-oX", "-"]
     args.extend(["--version-light"] if strategy == "fast" else ["--version-intensity", "7"])
     if ports is not None:
         if not ports:
@@ -65,26 +71,41 @@ def parse_nmap_xml(payload: str, requested_target: str, expected_ports: list[int
             port = int(port_node.get("portid", ""))
         except ValueError:
             continue
-        state = port_node.find("state")
-        if state is None or state.get("state") != "open":
+        if not 1 <= port <= 65535:
+            continue
+        state_node = port_node.find("state")
+        port_state = state_node.get("state", "unknown") if state_node is not None else "unknown"
+        if port_state not in {"open", "closed", "filtered", "open|filtered"}:
             continue
         service = port_node.find("service")
-        attrs = service.attrib if service is not None else {}
-        name, product, version = attrs.get("name", ""), attrs.get("product", ""), attrs.get("version", "")
+        attrs = service.attrib if service is not None and port_state == "open" else {}
+        name, product, version = (_clean(attrs.get("name", ""), 128), _clean(attrs.get("product", "")),
+                                  _clean(attrs.get("version", "")))
         try:
             confidence = max(0.0, min(1.0, int(attrs.get("conf", "0")) / 10))
         except ValueError:
             confidence = 0.0
-        status = "observed" if product and version and confidence >= 0.8 else "probable" if name or product else "indeterminate"
+        status = ("observed" if product and version and confidence >= 0.8 else "probable" if name or product else "indeterminate") if port_state == "open" else "observed"
         found[port] = {"target": requested_target, "address": address, "port": port, "transport": "tcp", "service": name,
-                       "product": product, "version": version, "extra_info": attrs.get("extrainfo", ""),
-                       "tunnel": attrs.get("tunnel", ""), "method": attrs.get("method", ""),
-                       "confidence": confidence, "status": status, "source": SOURCE}
+                       "product": product, "version": version, "extra_info": _clean(attrs.get("extrainfo", "")),
+                       "tunnel": _clean(attrs.get("tunnel", ""), 64), "method": _clean(attrs.get("method", ""), 64),
+                       "state_reason": _clean(state_node.get("reason", ""), 64),
+                       "confidence": confidence, "status": status, "port_state": port_state,
+                       "observed_at": datetime.now(UTC).isoformat(), "source": SOURCE,
+                       "coverage": "Only states emitted by Nmap are recorded; omitted ports are not assumed closed."}
     if expected_ports is not None:
         for port in expected_ports:
             found.setdefault(port, {"target": requested_target, "address": address, "port": port, "transport": "tcp", "service": "",
                                     "product": "", "version": "", "extra_info": "", "tunnel": "",
-                                    "method": "", "confidence": 0.0, "status": "indeterminate", "source": SOURCE})
+                                    "method": "", "confidence": 0.0, "status": "indeterminate", "port_state": "inconclusive",
+                                    "observed_at": datetime.now(UTC).isoformat(), "source": SOURCE,
+                                    "coverage": "The selected port was not present in Nmap output; no closed state is inferred."})
+    elif not found:
+        return [{"target": requested_target, "address": address, "port": None, "transport": "tcp", "service": "",
+                 "product": "", "version": "", "extra_info": "No per-port state was emitted by Nmap",
+                 "tunnel": "", "method": "", "confidence": 0.0, "status": "not_tested",
+                 "port_state": "not_tested", "observed_at": datetime.now(UTC).isoformat(), "source": SOURCE,
+                 "coverage": "Host or port state was not reported; this is not evidence that a port is closed."}]
     return [found[port] for port in sorted(found)]
 
 
@@ -188,11 +209,15 @@ def write_report(observations: list[dict[str, Any]], export_dir: Path, run_id: s
 
     path = export_dir / run_id / "service-identification.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
-    fields = ("target", "address", "scope_targets", "port", "transport", "service", "product", "version", "extra_info", "tunnel", "method", "confidence", "status", "source")
+    fields = ("observation_type", "target", "address", "scope_targets", "port", "transport", "port_state", "service", "product", "version", "extra_info", "tunnel", "method", "script_id", "data", "output", "confidence", "status", "source", "observed_at", "script_set_version", "coverage", "limitation")
     stream = io.StringIO(newline="")
     writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
     writer.writeheader()
-    writer.writerows({**observation, "scope_targets": ";".join(observation.get("scope_targets") or [])}
-                      for observation in observations)
+    for observation in observations:
+        row = {**observation, "scope_targets": ";".join(observation.get("scope_targets") or [])}
+        for key, value in row.items():
+            if isinstance(value, str) and (value.startswith(("\t", "\r", "\n")) or value.lstrip().startswith(("=", "+", "-", "@"))):
+                row[key] = "'" + value
+        writer.writerow(row)
     path.write_text(stream.getvalue(), encoding="utf-8")
     return [str(path)]

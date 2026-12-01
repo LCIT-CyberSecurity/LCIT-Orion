@@ -34,7 +34,7 @@ SSH uses Debian's `ssh-audit` package with unauthenticated protocol inspection o
 
 The nullable `scan_definitions.enabled_controls` column is intentionally left `NULL` on legacy definitions. This lets the planner retain their pre-multiprotocol `control_type` behavior without retroactively enabling a new check. The API rejects profiles or policies whose technologies do not match the selected controls.
 
-Service identification is an independent scan option, off by default, and can be enabled without publishing a profile change. It uses Nmap `-sV` with light probes by default and an optional detailed intensity. With TLS enabled, it consumes only the open TCP ports discovered during that scan; on non-TLS scans, it stays within the scan profile's port scope. Targets, services, parallelism and total duration are bounded, and no NSE scripts or CVE inference are used.
+Service identification is an independent scan option, off by default, and can be enabled without publishing a profile change. It uses Nmap `-sV` with light probes by default and an optional detailed intensity. With TLS enabled, it consumes only the open TCP ports discovered during that scan; on non-TLS scans, it stays within the scan profile's port scope. Targets, services, parallelism and total duration are bounded, and no CVE inference is used.
 
 Service observations (including source, confidence, state and scan time) are stored with the run and shown separately from TLS grades. They can be included as a CSV report when CSV export is enabled. The network-map host panel shows the most recent service observations independently of the latest TLS run, so disabling this option on a later run does not erase older evidence. The map does not infer topology from service banners. SNMP/LLDP remains a separate optional discovery workflow.
 
@@ -52,3 +52,10 @@ dashboard, evolution, comparisons and *new non-compliance* notifications. Each a
 
 An indeterminate observation raises no finding. A comparison reports an SSH finding as fixed only when that server
 answered again in the newer run. Scans run before this change are not recalculated.
+### Nmap port states and optional NSE inventory
+
+When Nmap service identification is enabled, Orion records only the port states actually emitted by Nmap (`open`, `closed`, `filtered`, or `open|filtered`). The fast/all discovery presets use Nmap's `--open` filter; a port omitted from that output is not marked closed. Port state and service/product confidence remain separate observations.
+
+An optional, disabled-by-default NSE inventory is available inside the existing service-identification profile and requires service identification and TLS to be enabled for the scan. Its versioned allowlist is limited to `smb2-time` and `smb2-capabilities`; local review of the shipped scripts confirms they perform unauthenticated SMB negotiation and do not request credentials or write remote data. Orion runs them only against previously observed open TCP 139/445 ports, with per-target time, concurrency, target-count, and XML-output bounds. User-supplied script names/arguments, default script bundles, vulnerability scripts, HTTP scripts, and TLS/SSH/IPsec scripts are rejected. Script output is untrusted, escaped in reports, truncated, and never converted into a vulnerability or compliance verdict. If disabled, reports say NSE was not executed.
+
+Nmap script catalog used by this feature: `smb2-time` (TCP 445 only) returns SMB2 server/start times; `smb2-capabilities` (TCP 139/445) reports SMB2 capability flags across dialects. Both create negotiation requests; the second makes multiple bounded negotiation exchanges. These observations can be incomplete or spoofed and are not proof of OS/version or security posture.

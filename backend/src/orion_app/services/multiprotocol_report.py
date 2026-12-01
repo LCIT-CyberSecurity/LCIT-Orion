@@ -109,15 +109,21 @@ def _mail_section(config: dict, results: list[dict], status: str) -> str:
     return _section("control-mail", "DNS and mail security", summary, content)
 
 
-def _service_section(observations: list[dict], enabled: bool, status: str) -> str | None:
+def _service_section(observations: list[dict], enabled: bool, status: str, nse_enabled: bool = False) -> str | None:
     if not enabled:
         return None
-    rows = [(item.get("target"), item.get("port"), item.get("service"), item.get("product"), item.get("version"), item.get("status"), item.get("confidence"))
+    rows = [(item.get("target"), item.get("port"), item.get("port_state") or item.get("discovery_port_state"),
+             item.get("service"), item.get("product"), item.get("version"), item.get("script_id"),
+             item.get("output") or item.get("data") or item.get("extra_info"), item.get("status"),
+             item.get("source"), item.get("observed_at"), item.get("confidence"), item.get("limitation") or item.get("coverage"))
             for item in observations]
-    content = '<p>Bounded service identification. No service is inferred from a silent or filtered probe.</p>' + _table(("Target", "TCP", "Service", "Product", "Version", "Status", "Confidence"), rows)
+    note = ('Bounded Nmap inventory observations. No service or closed state is inferred from silence. '
+            + ("NSE allowlist executed: smb2-time, smb2-capabilities where an already verified SMB TCP port was available." if nse_enabled
+               else "NSE was not executed because it is disabled in this profile."))
+    content = f'<p>{_esc(note)}</p>' + _table(("Target", "TCP", "Port state", "Service", "Product", "Version", "NSE script", "NSE output / details", "Status", "Source", "Observed at", "Confidence", "Coverage / limits"), rows)
     if not observations:
         content = '<p role="status" class="empty-state">No service identification observation was recorded.</p>' + content
-    return _section("control-services", "Service identification",
+    return _section("control-services", "Nmap port and service observations",
                     f"{_result_state(observations, status, response_status=None)} {len(observations)} observation(s) stored.", content)
 
 
@@ -181,10 +187,14 @@ def _markdown_sections(snapshot: dict, outcome: dict, status: str) -> str:
         parts += ["## DNS and mail security", "", f"{_result_state(results, status, response_status=None)} Configured domains: {', '.join(mail.get('domains') or []) or 'none'}; scan state: {status}.", "",
                   _md_table(("Domain", "Check", "Status", "Observation", "Evidence"), rows), ""]
     services = snapshot.get("service_identification") or {}
-    if services.get("enabled"):
-        observations = outcome.get("service_observations") or []
-        parts += ["## Service identification", "", f"{_result_state(observations, status, response_status=None)} {len(observations)} observation(s) recorded; scan state: {status}.", "",
-                  _md_table(("Target", "TCP", "Service", "Product", "Version", "Status"), [(item.get("target"), item.get("port"), item.get("service"), item.get("product"), item.get("version"), item.get("status")) for item in observations]), ""]
+    service_observations = outcome.get("service_observations") or []
+    if services.get("enabled") or service_observations:
+        observations = service_observations
+        nse_enabled = bool((services.get("nse") or {}).get("enabled"))
+        nse_note = "Allowlisted SMB inventory scripts ran only on previously verified open TCP 139/445 ports." if nse_enabled else "NSE was not executed because it is disabled in this profile."
+        parts += ["## Service and port observations", "", f"{_result_state(observations, status, response_status=None)} {len(observations)} observation(s) recorded; scan state: {status}. {nse_note} Missing ports are not assumed closed.", "",
+                  _md_table(("Target", "TCP", "Port state", "Service", "Product", "Version", "NSE script", "NSE output / details", "Status", "Source", "Observed at", "Confidence", "Coverage / limits"),
+                            [(item.get("target"), item.get("port"), item.get("port_state") or item.get("discovery_port_state"), item.get("service"), item.get("product"), item.get("version"), item.get("script_id"), item.get("output") or item.get("data") or item.get("extra_info"), item.get("status"), item.get("source"), item.get("observed_at"), item.get("confidence"), item.get("limitation") or item.get("coverage")) for item in observations]), ""]
     quic_config = snapshot.get("quic")
     if quic_config:
         observations = outcome.get("quic_observations") or []
@@ -229,7 +239,9 @@ def build_sections(snapshot: dict, outcome: dict) -> tuple[list[tuple[str, str]]
         links.append(("control-mail", "DNS / Mail"))
         sections.append(_mail_section(mail_config, outcome.get("mail_security_results") or [], status))
     service_config = snapshot.get("service_identification") or {}
-    service = _service_section(outcome.get("service_observations") or [], bool(service_config.get("enabled")), status)
+    service_observations = outcome.get("service_observations") or []
+    service = _service_section(service_observations, bool(service_config.get("enabled") or service_observations), status,
+                               bool((service_config.get("nse") or {}).get("enabled")))
     if service:
         links.append(("control-services", "Services"))
         sections.append(service)
@@ -246,7 +258,7 @@ def finalize_multiprotocol_reports(snapshot: dict, outcome: dict, export_dir: Pa
     mail_enabled = bool((snapshot.get("mail_security") or {}).get("enabled"))
     service_enabled = bool((snapshot.get("service_identification") or {}).get("enabled"))
     quic_enabled = bool(snapshot.get("quic"))
-    if len(controls) < 2 and not mail_enabled and not service_enabled and not quic_enabled:
+    if len(controls) < 2 and not mail_enabled and not service_enabled and not quic_enabled and not outcome.get("service_observations"):
         return []
     links, sections, markdown_sections = build_sections(snapshot, outcome)
     formats = set(snapshot.get("export_formats") or [])

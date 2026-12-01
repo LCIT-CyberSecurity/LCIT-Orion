@@ -13,6 +13,7 @@ Produces:
 import logging
 import sys
 import threading
+from datetime import UTC, datetime
 from concurrent.futures import ThreadPoolExecutor
 import time
 
@@ -91,7 +92,40 @@ def run_scan_with_progress(scanner, tqdm, description, **scan_options):
 
 
 # Discovery modes reduce TLS scan time by probing only ports Nmap reports as open.
-def discover_open_tcp_ports(nmap, tqdm, targets, mode, exclude=""):
+MAX_PORT_OBSERVATIONS = 10000
+
+
+def tcp_port_observations(scanner, method: str) -> list[dict]:
+    def safe_text(value, limit: int) -> str:
+        text = "".join(char if ord(char) >= 32 and ord(char) != 127 else " " for char in str(value or ""))
+        return " ".join(text.split())[:limit]
+
+    observed_at = datetime.now(UTC).isoformat()
+    rows = []
+    for host in scanner.all_hosts():
+        tcp_ports = scanner[host].get("tcp", {})
+        for port, info in sorted(tcp_ports.items()):
+            state = info.get("state")
+            if state not in {"open", "closed", "filtered", "open|filtered"}:
+                continue
+            rows.append({"observation_type": "port_state", "target": host, "address": host,
+                         "port": int(port), "transport": "tcp", "port_state": state,
+                         "state_reason": safe_text(info.get("reason"), 64), "service": safe_text(info.get("name"), 128),
+                         "product": safe_text(info.get("product"), 128), "version": safe_text(info.get("version"), 128),
+                         "confidence": 1.0, "status": "observed", "source": "Nmap TCP port scan",
+                         "method": method, "observed_at": observed_at,
+                         "coverage": "Only states emitted by Nmap are recorded; omitted ports are not assumed closed."})
+            if len(rows) >= MAX_PORT_OBSERVATIONS:
+                rows.append({"observation_type": "port_state", "target": "", "address": "", "port": None,
+                             "transport": "tcp", "port_state": "not_tested", "status": "not_tested",
+                             "source": "Nmap TCP port scan", "method": method, "confidence": 0.0,
+                             "observed_at": observed_at,
+                             "coverage": f"Port observation output was limited to {MAX_PORT_OBSERVATIONS} records."})
+                return rows
+    return rows
+
+
+def discover_open_tcp_ports(nmap, tqdm, targets, mode, exclude="", on_port_states=None):
     scanner = nmap.PortScanner()
     scan_options = {
         "fast": {
@@ -112,6 +146,9 @@ def discover_open_tcp_ports(nmap, tqdm, targets, mode, exclude=""):
         hosts=targets,
         **options,
     )
+
+    if on_port_states is not None:
+        on_port_states(tcp_port_observations(scanner, f"Nmap {mode} discovery with --open"))
 
     open_ports = {}
     for host in scanner.all_hosts():
