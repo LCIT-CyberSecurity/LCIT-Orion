@@ -67,6 +67,11 @@ class ProbeClient:
         self.token = token
         return token
 
+    def revoke(self) -> None:
+        response = self._request("POST", "/v1/revoke", authenticated=True)
+        if response.get("status") != "revoked":
+            raise ProbeConnectionError("probe revocation response is invalid")
+
     def health(self) -> dict[str, Any]:
         return self._request("GET", "/v1/health", authenticated=True)
 

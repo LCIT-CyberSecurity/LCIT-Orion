@@ -42,13 +42,13 @@ class ProbeRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _authorized(self) -> bool:
+    def _authorized(self, *, allow_revoked: bool = False) -> bool:
         value = self.headers.get("Authorization", "")
         scheme, separator, token = value.partition(" ")
         if not separator or scheme.lower() != "bearer" or not token or len(token) > 256:
             self._reply(401, {"error": "unauthorized"})
             return False
-        if not self.server.agent.authenticate(token):
+        if not self.server.agent.authenticate(token, allow_revoked=allow_revoked):
             self._reply(401, {"error": "unauthorized"})
             return False
         return True
@@ -122,6 +122,12 @@ class ProbeRequestHandler(BaseHTTPRequestHandler):
                 self._reply(401, {"error": "pairing_rejected"})
                 return
             self._reply(200, {"token": token})
+            return
+        if route == "/v1/revoke":
+            if not self._authorized(allow_revoked=True):
+                return
+            self.server.agent.revoke()
+            self._reply(200, {"status": "revoked"})
             return
         if not self._authorized():
             return

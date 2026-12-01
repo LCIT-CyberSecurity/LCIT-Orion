@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 from remote_probe.agent import ProbeAgent
-from remote_probe.client import ProbeClient
+from remote_probe.client import ProbeClient, ProbeConnectionError
 from remote_probe.http_api import create_https_server
 
 
@@ -175,6 +175,125 @@ def test_pairing_code_is_single_use_and_credential_survives_restart(tmp_path):
         assert not restored.authenticate(pairing_code)
     finally:
         restored.close()
+
+
+def test_remote_revocation_is_durable_and_only_allows_revocation_retry(tmp_path):
+    token = "probe-test-token-with-sufficient-entropy"
+    pairing_code = "high-entropy-pairing-code-for-test"
+    state_dir = tmp_path / "state"
+    agent = ProbeAgent(
+        state_dir,
+        ProbeAgent.token_digest(token),
+        ["127.0.0.0/8"],
+        lambda _task, _cancel: {},
+        pairing_code_hash=ProbeAgent.token_digest(pairing_code),
+        pairing_expires_at=int(time.time()) + 120,
+    )
+    certificate, key = _certificate(tmp_path)
+    certificate_pem = certificate.read_text(encoding="ascii")
+    fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(certificate_pem)).hexdigest()
+
+    def start_server(current_agent):
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            port = reservation.getsockname()[1]
+        current_server = create_https_server(
+            "127.0.0.1", port, str(certificate), str(key), current_agent
+        )
+        thread = threading.Thread(target=current_server.serve_forever, daemon=True)
+        thread.start()
+        return current_server
+
+    server = start_server(agent)
+    client = ProbeClient(
+        "127.0.0.1", server.server_port, certificate_pem, fingerprint, token
+    )
+    try:
+        assert client.health()["status"] == "ok"
+        client.revoke()
+        with pytest.raises(ProbeConnectionError):
+            client.health()
+        assert not agent.authenticate(token)
+        assert agent.authenticate(token, allow_revoked=True)
+        assert agent.pair(pairing_code) is None
+        with httpx.Client(verify=False, timeout=2) as raw_client:
+            pairing = raw_client.post(
+                f"https://127.0.0.1:{server.server_port}/v1/pair",
+                json={"pairing_code": pairing_code},
+            )
+            dispatch = raw_client.post(
+                f"https://127.0.0.1:{server.server_port}/v1/tasks",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "task_id": str(uuid.uuid4()),
+                    "kind": "tls",
+                    "targets": ["127.0.0.1"],
+                    "ports": [443],
+                },
+            )
+        assert pairing.status_code == 401
+        assert dispatch.status_code == 401
+    finally:
+        client.close()
+        server.shutdown()
+        server.server_close()
+        agent.close()
+
+    restored = ProbeAgent(state_dir, "", ["127.0.0.0/8"], lambda _task, _cancel: {})
+    server = start_server(restored)
+    client = ProbeClient(
+        "127.0.0.1", server.server_port, certificate_pem, fingerprint, token
+    )
+    try:
+        client.revoke()
+        with pytest.raises(ProbeConnectionError):
+            client.health()
+    finally:
+        client.close()
+        server.shutdown()
+        server.server_close()
+        restored.close()
+
+
+def test_revocation_cancels_running_and_queued_tasks(tmp_path):
+    started = threading.Event()
+
+    def executor(_task, cancel):
+        started.set()
+        cancel.wait(timeout=2)
+        return {"cancelled": cancel.is_set()}
+
+    agent = ProbeAgent(
+        tmp_path / "state",
+        ProbeAgent.token_digest("probe-test-token-with-sufficient-entropy"),
+        ["127.0.0.0/8"],
+        executor,
+        workers=1,
+    )
+    task = {
+        "task_id": str(uuid.uuid4()),
+        "kind": "tls",
+        "targets": ["127.0.0.1"],
+        "ports": [443],
+    }
+    try:
+        running = agent.submit(task)
+        assert started.wait(timeout=2)
+        queued = agent.submit({**task, "task_id": str(uuid.uuid4())})
+        agent.revoke()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            if (
+                agent.get(running["task_id"])["status"] == "cancelled"
+                and agent.get(queued["task_id"])["status"] == "cancelled"
+            ):
+                break
+            time.sleep(0.01)
+        assert agent.get(running["task_id"])["status"] == "cancelled"
+        assert agent.get(queued["task_id"])["status"] == "cancelled"
+        assert not agent.authenticate("probe-test-token-with-sufficient-entropy")
+    finally:
+        agent.close()
 
 
 def test_central_client_pins_certificate_and_initiates_requests(tmp_path):

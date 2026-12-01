@@ -61,6 +61,14 @@ Créer `/etc/orion-probe/config.json`, propriétaire `root:orion-probe`, mode `0
 
 Le code temporaire doit être généré aléatoirement, transmis à Orion par un canal approuvé, haché avec SHA-256 avant stockage, et expirer rapidement. Le jumelage le consomme une seule fois et écrit le hash du jeton dans le répertoire d'état privé. Ne pas placer un code de jumelage, un jeton en clair ou une clé privée dans le fichier de configuration, les journaux, Jira ou Git. En production, retirer le code de jumelage et conserver uniquement le hash du jeton révocable.
 
+La révocation depuis Orion bloque immédiatement les opérations centrales puis envoie
+une commande HTTPS authentifiée à la sonde. Celle-ci persiste son état révoqué,
+demande l'annulation des tâches en attente ou en cours et refuse ensuite tout accès
+avec l'ancien jeton, sauf une nouvelle commande de révocation idempotente. Orion efface le jeton
+chiffré après confirmation de la sonde. Si elle est injoignable, son état central
+reste révoqué et le jeton chiffré est conservé uniquement pour réessayer la révocation;
+l'administrateur peut relancer cette opération lorsque la sonde redevient accessible.
+
 Adapter l'adresse d'écoute, le certificat, le CIDR et le port au réseau réel. Les CIDR doivent représenter le périmètre autorisé par le propriétaire; une adresse publique ou une étiquette de zone ne constitue pas une autorisation implicite.
 
 ## Démarrage
