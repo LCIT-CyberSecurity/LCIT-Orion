@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import socket
 import ssl
 import sys
@@ -14,6 +15,54 @@ from cryptography.x509.oid import NameOID
 
 from remote_probe.agent import ProbeAgent
 from remote_probe.engines import ProbeEngineExecutor
+
+
+def test_tls_engine_serializes_collector_findings_as_endpoint_keys(monkeypatch):
+    class PortScanner:
+        def scan(self, *, hosts, ports, arguments):
+            pass
+
+    monkeypatch.setitem(
+        sys.modules, "nmap", types.SimpleNamespace(PortScanner=PortScanner)
+    )
+
+    def collect(_scanner, _job, rows, findings, _fqdn_cache):
+        rows.append(
+            [
+                "192.0.2.30",
+                "service.example",
+                443,
+                "TLSv1.3",
+                "TLS_AES_128_GCM_SHA256",
+            ]
+        )
+        findings[("192.0.2.30", 443)] = [
+            {"tls_version": "TLSv1.3", "cipher_suite": "TLS_AES_128_GCM_SHA256"}
+        ]
+
+    monkeypatch.setattr("tls_scanner.scanner.collect_scan_results", collect)
+    task = {
+        "kind": "tls",
+        "targets": ["service.example"],
+        "resolved_targets": {"service.example": ("192.0.2.30",)},
+        "ports": [443],
+        "timeout_seconds": 7,
+    }
+
+    result = ProbeEngineExecutor()(task, threading.Event())
+
+    encoded = json.dumps(result)
+    decoded = json.loads(encoded)
+    observation = decoded["observations"][0]
+    assert observation["status"] == "observed"
+    assert observation["findings"] == {
+        "192.0.2.30:443/tcp": [
+            {
+                "tls_version": "TLSv1.3",
+                "cipher_suite": "TLS_AES_128_GCM_SHA256",
+            }
+        ]
+    }
 
 
 def test_ssh_engine_scans_only_validated_pinned_addresses(monkeypatch):
