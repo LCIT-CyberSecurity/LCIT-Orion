@@ -511,12 +511,17 @@ def sync_probe(
                 imported += 1
             except IntegrityError:
                 pass
-        if task_id and task and payload.get("status") in {
-            "completed",
-            "failed",
-            "cancelled",
-            "interrupted",
-        }:
+        if (
+            task_id
+            and task
+            and payload.get("status")
+            in {
+                "completed",
+                "failed",
+                "cancelled",
+                "interrupted",
+            }
+        ):
             task.status = payload["status"]
             task.error = str(payload.get("error", ""))[:80]
             task.finished_at = datetime.now(UTC)
