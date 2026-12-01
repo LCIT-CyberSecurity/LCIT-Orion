@@ -145,6 +145,7 @@ def get_run(run_id: uuid.UUID, db: DbSession = Depends(get_db), user: User = Dep
         for x in db.execute(select(RunSshObservation).where(RunSshObservation.run_id == r.id).order_by(RunSshObservation.target, RunSshObservation.port)).scalars()
     ]
     out["service_observations"] = r.service_observations or []
+    out["udp_observations"] = r.udp_observations or []
     out["quic_observations"] = r.quic_observations or []
     remote_tasks = db.execute(select(RemoteProbeTask).where(RemoteProbeTask.run_id == r.id)
                               .order_by(RemoteProbeTask.created_at, RemoteProbeTask.id)).scalars().all()

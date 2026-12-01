@@ -2,7 +2,7 @@ import { ArrowLeft, Download, GitCompare, Trash2, XCircle } from "lucide-react";
 import { useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, downloadUrl } from "../api/client";
-import type { Comparison, Endpoint, Finding, FindingBrief, RemoteProbeRunTask, RunDetail as Detail, ServiceObservation, QuicObservation } from "../api/types";
+import type { Comparison, Endpoint, Finding, FindingBrief, RemoteProbeRunTask, RunDetail as Detail, ServiceObservation, UdpObservation, QuicObservation } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ConfirmButton, Empty, ErrorNote, Loading, Metric, Note, PageHeader, SeverityBadge, StatusBadge, TagList, useLoad } from "../components/common";
 import { Badge } from "../components/ui/badge";
@@ -251,6 +251,19 @@ export default function RunDetail() {
           { key: "policy", header: t("quic.policy" as never), values: (r) => (r.policy_evaluations ?? []).map((p) => p.policy), render: (r) => <span className="text-xs">{(r.policy_evaluations ?? []).map((p) => `${p.policy}: ${p.checks.map((c) => `${c.control}=${c.status}`).join(", ")}`).join(" · ") || "—"}</span> },
           { key: "observation", header: t("run.tlsCheck"), values: (r) => [r.reason ?? "", r.certificate?.sha256_fingerprint ?? ""], render: (r) => <span className="break-all text-xs">{r.reason ?? r.certificate?.sha256_fingerprint ?? "—"}</span> },
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("run.quicNoResults" as never)}</p>}
+      </Card>}
+      {(Boolean((snapshot.udp_discovery as { enabled?: boolean } | undefined)?.enabled) || !!run.udp_observations?.length) && <Card id="run-udp-discovery" className="mb-6"><CardHeader><CardTitle>{t("udpDiscovery.title" as never)}</CardTitle></CardHeader><p className="px-5 pb-3 text-xs text-muted">{t("udpDiscovery.noResults" as never)}</p>
+        {run.udp_observations?.length ? <DataTable rows={run.udp_observations} rowKey={(r: UdpObservation) => `${r.target}:${r.port ?? "none"}`} columns={[
+          { key: "target", header: "Target", render: (r: UdpObservation) => r.target || "—" },
+          { key: "port", header: "UDP", render: (r: UdpObservation) => r.port ?? "—" },
+          { key: "state", header: t("col.status"), render: (r: UdpObservation) => <Badge tone={r.status === "observed" ? "success" : "warning"}>{r.state} · {r.status}</Badge> },
+          { key: "response", header: t("udpDiscovery.response" as never), render: (r: UdpObservation) => r.response_kind },
+          { key: "source", header: t("service.source" as never), render: (r: UdpObservation) => `${r.source} · ${r.probe_location}${r.zones.length ? ` · ${r.zones.join(", ")}` : ""}` },
+          { key: "observed_at", header: t("udpDiscovery.observedAt" as never), render: (r: UdpObservation) => new Date(r.observed_at).toLocaleString() },
+          { key: "method", header: t("udpDiscovery.method" as never), render: (r: UdpObservation) => r.method },
+          { key: "confidence", header: t("service.confidence" as never), render: (r: UdpObservation) => `${Math.round(r.confidence * 100)}%` },
+          { key: "limitation", header: t("udpDiscovery.limitation" as never), render: (r: UdpObservation) => r.limitation },
+        ]} /> : null}
       </Card>}
       {run.control_type !== "ipsec" && <Card><CardHeader><CardTitle>{t("run.findings")}</CardTitle></CardHeader>
         {run.findings.length ? <DataTable rows={run.findings} rowKey={(f) => f.finding_id} columns={findingColumns(t as never, run.endpoints)} /> : <Empty>—</Empty>}

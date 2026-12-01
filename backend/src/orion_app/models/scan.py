@@ -136,6 +136,7 @@ class ScanRun(Base):
     config_snapshot: Mapped[dict] = mapped_column(JsonType)
     mail_security_results: Mapped[list | None] = mapped_column(JsonType)
     service_observations: Mapped[list | None] = mapped_column(JsonType)
+    udp_observations: Mapped[list | None] = mapped_column(JsonType)
     quic_observations: Mapped[list | None] = mapped_column(JsonType)
     policy_versions: Mapped[list] = mapped_column(JsonType, default=list)
     queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

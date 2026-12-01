@@ -190,6 +190,12 @@ def _markdown_sections(snapshot: dict, outcome: dict, status: str) -> str:
         observations = outcome.get("quic_observations") or []
         parts += ["## QUIC / HTTP/3", "", f"{_result_state(observations, status)} UDP ports: {quic_config.get('ports') or 'not recorded'}; scan state: {status}.", "",
                   _md_table(("Target", "UDP", "Probe", "QUIC", "TLS", "ALPN", "Cipher"), [(item.get("target"), item.get("port"), item.get("status"), item.get("quic_version"), item.get("tls_version"), item.get("alpn"), item.get("cipher_suite")) for item in observations]), ""]
+    udp_config = snapshot.get("udp_discovery") or {}
+    if udp_config.get("enabled"):
+        observations = outcome.get("udp_observations") or []
+        parts += ["## UDP discovery", "", "Empty datagrams only; no application response data is retained. Silent probes remain open|filtered and indeterminate.", "",
+                  _md_table(("Target", "UDP", "State", "Response", "Method", "Source", "Probe", "Zone", "Observed at", "Confidence", "Limitation"),
+                            [(item.get("target"), item.get("port"), item.get("state"), item.get("response_kind"), item.get("method"), item.get("source"), item.get("probe_location"), ", ".join(item.get("zones") or []), item.get("observed_at"), item.get("confidence"), item.get("limitation")) for item in observations]), ""]
     return "\n".join(parts).rstrip()
 
 
@@ -237,6 +243,13 @@ def build_sections(snapshot: dict, outcome: dict) -> tuple[list[tuple[str, str]]
     if quic:
         links.append(("control-quic", "QUIC"))
         sections.append(quic)
+    udp_config = snapshot.get("udp_discovery") or {}
+    if udp_config.get("enabled"):
+        observations = outcome.get("udp_observations") or []
+        rows = [(item.get("target"), item.get("port"), item.get("state"), item.get("response_kind"), item.get("method"), item.get("source"), item.get("probe_location"), ", ".join(item.get("zones") or []), item.get("observed_at"), item.get("confidence"), item.get("limitation")) for item in observations]
+        sections.append(_section("control-udp-discovery", "UDP discovery", "Empty datagrams only. Silent UDP probes are open|filtered and indeterminate.",
+                                 _table(("Target", "UDP", "State", "Response", "Method", "Source", "Probe", "Zone", "Observed at", "Confidence", "Limitation"), rows)))
+        links.append(("control-udp-discovery", "UDP discovery"))
     markdown = _markdown_sections(snapshot, outcome, status)
     return links, "".join(sections), markdown
 
@@ -246,7 +259,8 @@ def finalize_multiprotocol_reports(snapshot: dict, outcome: dict, export_dir: Pa
     mail_enabled = bool((snapshot.get("mail_security") or {}).get("enabled"))
     service_enabled = bool((snapshot.get("service_identification") or {}).get("enabled"))
     quic_enabled = bool(snapshot.get("quic"))
-    if len(controls) < 2 and not mail_enabled and not service_enabled and not quic_enabled:
+    udp_enabled = bool((snapshot.get("udp_discovery") or {}).get("enabled"))
+    if len(controls) < 2 and not mail_enabled and not service_enabled and not quic_enabled and not udp_enabled:
         return []
     links, sections, markdown_sections = build_sections(snapshot, outcome)
     formats = set(snapshot.get("export_formats") or [])
