@@ -34,6 +34,34 @@ Authorization: Bearer orion_pat_<secret>
 | `GET /api/v1/scans/{scan_id}/endpoints` | TLS endpoints: versions, cipher suites, grade, compliance, certificate. Filters `compliance_status`, `severity`, `q`; paginated |
 | `GET /api/v1/scans/{scan_id}/findings` | Findings with evidence, remediation and affected endpoints. Filters `severity`, `category`, `status`, `endpoint_id`; paginated |
 | `GET /api/v1/scans/{scan_id}/comparison?with_scan=` | New / fixed / persistent / not-retested findings and endpoint changes, against `with_scan` or the previous comparable scan. **USER role or higher**, as in the WebUI (an AUDITOR key gets `403`) |
+| `GET /api/v1/inventory/assets` | Normalized read-only view of registered targets and network devices, classification, configured zones and bounded non-cryptographic discovery observations |
+
+### Technical inventory
+
+`GET /api/v1/inventory/assets` reads the existing `Target`, `NetworkDevice`, classification, zone and
+scan observation records. It creates no parallel inventory and never mutates an asset. `kind` accepts
+`all`, `target` or `device`; filters are `q`, exact `tag`, `si`, `group_id`, `zone_id`, and `probe_id`.
+The `si` filter includes a direct sub-SI. `limit` is 1–100 (default 25), and `offset` is 0–10,000.
+The response is sorted deterministically and reports the total matching registered assets.
+
+Each item has an Orion record id and kind, name, declared/DNS aliases, a small allowlist of technical
+properties, existing tags/SI/groups/zones and up to 50 discovery observations (up to 1,000 per response).
+Source observations are drawn from at most the 25 most recent scan records and 10,000 rows;
+`observations_truncated` reports when a per-asset, per-response or source-row cap is reached. This bound
+limits query work and does not imply that omitted or uncollected data is absent. `probe_id` filters
+evidence explicitly carrying a probe id that matches a probe selected for that run; a run selection
+alone is not treated as proof that a specific observation came from the probe. An empty observation
+list means no matching evidence was available in this bounded source window.
+
+Observations expose existing device-record facts and TCP/UDP plus available DNS/ICMP/ARP/ND discovery
+facts, with protocol/port, a bounded value/evidence set, source/method, central-or-probe/unknown origin,
+selected probe ids, configured zone view, timestamp, confidence, scope, identity-link reason, status and coverage limitation. TLS/SSH/IPsec
+observations are not included. Unknown, incomplete or untested statuses remain unknown. Records are
+not merged on an IP, DNS name or fingerprint: evidence is linked only to an exact registered target
+value, an existing declared scope/DNS alias, or an explicit `NetworkDevice.target_id` relationship.
+`identity_ambiguous` flags a shared alias. A configured zone is a user-declared exposure view, not a
+discovered network boundary. Roles follow the existing external API model: global roles only; SI and
+tags classify data but do not grant per-SI authorization.
 
 Output schemas are explicit: no internal object, scan configuration snapshot, worker data, file path, report download link or secret is returned.
 Dates are ISO 8601; a value that was not collected is `null`. An unknown scan id answers `404`; an invalid one `422`.
@@ -53,6 +81,7 @@ curl -sH "Authorization: Bearer $KEY" "$ORION/api/v1/me"
 curl -sH "Authorization: Bearer $KEY" "$ORION/api/v1/scans?status=completed&limit=5"
 curl -sH "Authorization: Bearer $KEY" "$ORION/api/v1/scans/<scan_id>/findings?severity=high&limit=50"
 curl -sH "Authorization: Bearer $KEY" "$ORION/api/v1/scans/<scan_id>/comparison"
+curl -sH "Authorization: Bearer $KEY" "$ORION/api/v1/inventory/assets?kind=all&zone_id=<zone_id>&limit=25"
 ```
 
 Use `-k` only for a self-signed certificate on a test installation.
