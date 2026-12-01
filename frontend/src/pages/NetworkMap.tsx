@@ -430,6 +430,14 @@ export default function NetworkMap() {
                 <small>{service.address && service.address !== service.target ? `${service.address} · ` : ""}{service.status} · {Math.round(service.confidence * 100)}% · {service.source}</small>
               </article>)}</div>
             </>}
+            {!!host.scan.http_observations?.length && <><h3>{t("httpFingerprinting.title" as never)} <small>{host.scan.http_observations.length}</small></h3>
+              <p className="text-xs text-muted">{t("httpFingerprinting.limits" as never)} {host.scan.http_scan_finished_at ? new Date(host.scan.http_scan_finished_at).toLocaleString(locale) : ""}</p>
+              <div className="network-map-endpoints">{host.scan.http_observations.map((observation, index) => <article key={`${observation.target}:${observation.port}:${observation.scheme}:${index}`}>
+                <div><strong>{observation.target}</strong><span>:{observation.port}/{observation.scheme}</span></div>
+                <small>{observation.status_code ?? "—"} · {observation.status} · {Object.entries(observation.headers).map(([key, value]) => `${key}: ${value}`).join(" · ") || "—"}</small>
+                <small>{observation.technology_hints.map((hint) => hint.name).join(" · ") || observation.limitation}</small>
+              </article>)}</div>
+            </>}
             <div className="network-map-severity-list">{severityEntries.map(([key, count]) => <span key={key} className={`severity-${key}`}>{t(`map.${key}` as never)} <b>{count}</b></span>)}</div>
             <h3>{t("map.endpoints")} <small>{host.scan.endpoints.length}</small></h3>
             <div className="network-map-endpoints">{host.scan.endpoints.map((endpoint) => <article key={endpoint.endpoint_id}>

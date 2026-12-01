@@ -16,7 +16,7 @@ def example(value: Any) -> ConfigDict:
 
 RunStatus = Literal["scheduled", "queued", "running", "completed", "partial", "failed", "cancelled", "expired"]
 Severity = Literal["critical", "high", "medium", "low", "informational"]
-ReportFormat = Literal["html", "md", "csv", "findings_csv", "contextual_risk_csv", "mail_security_csv", "service_csv", "quic_csv", "ipsec_html", "ipsec_md", "ipsec_csv", "ssh_html", "ssh_md", "ssh_csv", "cbom", "metadata"]
+ReportFormat = Literal["html", "md", "csv", "findings_csv", "contextual_risk_csv", "mail_security_csv", "service_csv", "http_fingerprinting_csv", "quic_csv", "ipsec_html", "ipsec_md", "ipsec_csv", "ssh_html", "ssh_md", "ssh_csv", "cbom", "metadata"]
 
 
 class Pagination(BaseModel):
@@ -176,6 +176,7 @@ class RunDetail(Run):
     mail_security_results: list[dict[str, Any]] = Field([], description="Read-only mail posture observations, limited to selected FQDNs. Empty when the optional check is disabled.")
     ssh_observations: list[dict[str, Any]] = Field([], description="Unauthenticated ssh-audit protocol observations, separate from TLS grades.")
     service_observations: list[dict[str, Any]] = Field([], description="Optional bounded Nmap service-identification observations, separate from TLS grades.")
+    http_observations: list[dict[str, Any]] = Field([], description="Optional bounded HTTP response header observations from verified in-scope HTTP services; no body or authentication data is stored.")
     quic_observations: list[dict[str, Any]] = Field([], description="Optional bounded aioquic UDP handshake observations. Silence/timeouts are inconclusive; no TLS grade is inferred.")
 
 

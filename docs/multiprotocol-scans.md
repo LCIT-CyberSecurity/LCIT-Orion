@@ -38,6 +38,8 @@ Service identification is an independent scan option, off by default, and can be
 
 Service observations (including source, confidence, state and scan time) are stored with the run and shown separately from TLS grades. They can be included as a CSV report when CSV export is enabled. The network-map host panel shows the most recent service observations independently of the latest TLS run, so disabling this option on a later run does not erase older evidence. The map does not infer topology from service banners. SNMP/LLDP remains a separate optional discovery workflow.
 
+HTTP application observations are an optional, disabled-by-default profile mode and require TLS to be selected so they can reuse that run's verified open TCP port observations. When enabled, Orion reuses only the current run's positive Nmap `-sV` HTTP/HTTPS observations and their already verified IP/port; it does not scan other ports or add discovery targets. Requests are one unauthenticated `GET /`, pinned to that IP, with certificate validation enabled for HTTPS, bounded headers/timeouts/concurrency and no body read. Only same-origin redirects are followed (with query strings removed); cross-origin redirects are recorded as blocked without connecting. Cookies, authorization headers and response bodies are never stored. A small allowlist of technical headers and security-header presence is retained as untrusted evidence; product hints are low confidence, versions are not inferred and there is no security score. Results are separate from TLS grades and shown in existing run and network-map views and HTML/Markdown/CSV reports.
+
 ## SSH findings
 
 SSH policy violations are also stored as run **findings** (category `SSH`), so they appear in the run's findings, the

@@ -157,6 +157,7 @@ function ProfileForm({ value, onChange, includeServiceSettings = true }: { value
       {rev.enabled && <div className="ml-6 space-y-2">{check("OCSP", rev.ocsp ?? true, (b) => setCert({ revocation: { ...rev, ocsp: b } }))}{check("CRL", rev.crl ?? true, (b) => setCert({ revocation: { ...rev, crl: b } }))}</div>}
       <TlsChecksPicker value={value} onChange={onChange} />
       {includeServiceSettings && <ServiceIdentificationProfileForm value={value.service_identification ?? {}} onChange={(service_identification) => onChange({ ...value, service_identification })} />}
+      {includeServiceSettings && <HttpFingerprintingProfileForm value={value.http_fingerprinting ?? {}} onChange={(http_fingerprinting) => onChange({ ...value, http_fingerprinting })} />}
     </div>
   );
 }
@@ -167,7 +168,25 @@ function GenericProfileForm({ value, onChange }: { value: Content; onChange: (c:
     <section className="space-y-3"><h3 className="text-sm font-semibold">VPN IPsec / IKE</h3><IpsecProfileForm value={value.ipsec ?? { ike: { versions: ["IKEv1", "IKEv2"], ports: [500, 4500], timeout_ms: 1000, retries: 0, max_parallelism: 4, nat_t: true, aggressive_mode: false } }} onChange={(ipsec) => onChange({ ...value, ipsec })} /></section>
     <section className="space-y-3"><h3 className="text-sm font-semibold">SSH</h3><SshProfileForm value={value} onChange={onChange} /></section>
     <section className="space-y-3"><ServiceIdentificationProfileForm value={value.service_identification ?? {}} onChange={(service_identification) => onChange({ ...value, service_identification })} /></section>
+    <section className="space-y-3"><HttpFingerprintingProfileForm value={value.http_fingerprinting ?? {}} onChange={(http_fingerprinting) => onChange({ ...value, http_fingerprinting })} /></section>
   </div>;
+}
+
+function HttpFingerprintingProfileForm({ value, onChange }: { value: Content; onChange: (v: Content) => void }) {
+  const { t } = useI18n();
+  return <fieldset className="space-y-3 rounded-sm border border-hairline p-3">
+    <legend className="px-1 text-sm font-medium">{t("httpFingerprinting.title" as never)}</legend>
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={value.enabled === true} onChange={(e) => onChange({ ...value, enabled: e.target.checked })} />{t("httpFingerprinting.enable" as never)}</label>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label={t("httpFingerprinting.maxTargets" as never)}><Input type="number" min={1} max={128} value={Number(value.max_targets ?? 32)} onChange={(e) => onChange({ ...value, max_targets: Number(e.target.value) })} /></Field>
+      <Field label={t("httpFingerprinting.maxEndpoints" as never)}><Input type="number" min={1} max={256} value={Number(value.max_endpoints ?? 64)} onChange={(e) => onChange({ ...value, max_endpoints: Number(e.target.value) })} /></Field>
+      <Field label={t("httpFingerprinting.timeout" as never)}><Input type="number" min={1} max={5} value={Number(value.timeout_seconds ?? 3)} onChange={(e) => onChange({ ...value, timeout_seconds: Number(e.target.value) })} /></Field>
+      <Field label={t("httpFingerprinting.parallelism" as never)}><Input type="number" min={1} max={8} value={Number(value.max_parallelism ?? 4)} onChange={(e) => onChange({ ...value, max_parallelism: Number(e.target.value) })} /></Field>
+      <Field label={t("httpFingerprinting.budget" as never)}><Input type="number" min={1} max={120} value={Number(value.max_duration_seconds ?? 45)} onChange={(e) => onChange({ ...value, max_duration_seconds: Number(e.target.value) })} /></Field>
+      <Field label={t("httpFingerprinting.redirects" as never)}><Input type="number" min={0} max={3} value={Number(value.max_redirects ?? 2)} onChange={(e) => onChange({ ...value, max_redirects: Number(e.target.value) })} /></Field>
+    </div>
+    <p className="text-xs text-muted">{t("httpFingerprinting.limits" as never)}</p>
+  </fieldset>;
 }
 
 function VersionedTab({ kind, technology, Form, blank }: { kind: "policies" | "profiles"; technology: "tls" | "ipsec" | "ssh" | "generic"; Form: ComponentType<{ value: Content; onChange: (c: Content) => void }>; blank: Content }) {
