@@ -38,6 +38,8 @@ Service identification is an independent scan option, off by default, and can be
 
 Service observations (including source, confidence, state and scan time) are stored with the run and shown separately from TLS grades. They can be included as a CSV report when CSV export is enabled. The network-map host panel shows the most recent service observations independently of the latest TLS run, so disabling this option on a later run does not erase older evidence. The map does not infer topology from service banners. SNMP/LLDP remains a separate optional discovery workflow.
 
+Optional `os_identification` profile settings (`enabled: true`, `max_targets` from 1 to 256) derive conservative OS and equipment hints only from those persisted Nmap `-sV` rows and bounded SNMPv3 `sysDescr`/`sysObjectID` inventory already attached to selected targets. Declared device types remain explicitly marked as declared. Banner or inventory conflicts are retained as separate ambiguous observations with capped confidence; proxy hints are also ambiguous. The run detail API and UI expose evidence, source, technique, confidence and limitations. No `-O`, SSH banner, TLS/IPsec evidence, raw socket probe, credential attempt or additional network request is used. Missing evidence is `not_tested`, never “absent”.
+
 ## SSH findings
 
 SSH policy violations are also stored as run **findings** (category `SSH`), so they appear in the run's findings, the

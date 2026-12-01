@@ -2,7 +2,7 @@ import { ArrowLeft, Download, GitCompare, Trash2, XCircle } from "lucide-react";
 import { useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, downloadUrl } from "../api/client";
-import type { Comparison, Endpoint, Finding, FindingBrief, RemoteProbeRunTask, RunDetail as Detail, ServiceObservation, QuicObservation } from "../api/types";
+import type { Comparison, Endpoint, Finding, FindingBrief, RemoteProbeRunTask, RunDetail as Detail, ServiceObservation, OsIdentificationObservation, QuicObservation } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ConfirmButton, Empty, ErrorNote, Loading, Metric, Note, PageHeader, SeverityBadge, StatusBadge, TagList, useLoad } from "../components/common";
 import { Badge } from "../components/ui/badge";
@@ -239,6 +239,15 @@ export default function RunDetail() {
           { key: "status", header: t("col.status"), values: (r) => [r.status], render: (r) => <Badge tone={r.status === "observed" ? "success" : r.status === "probable" ? "warning" : "neutral"}>{r.status}</Badge> },
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("run.serviceNoResults" as never)}</p>}
       </Card>}
+      {run.os_identification_observations?.length ? <Card id="run-os-identification" className="mb-6"><CardHeader><CardTitle>{t("osIdentification.results" as never)}</CardTitle></CardHeader><CardContent><p className="mb-3 text-sm text-muted">{t("osIdentification.limitation" as never)}</p><DataTable rows={run.os_identification_observations} rowKey={(r: OsIdentificationObservation) => `${r.target}:${r.technique ?? "none"}:${r.product ?? r.status}`} columns={[
+        { key: "target", header: t("service.target" as never), render: (r: OsIdentificationObservation) => r.target },
+        { key: "family", header: t("osIdentification.family" as never), render: (r: OsIdentificationObservation) => r.family ?? "—" },
+        { key: "product", header: t("osIdentification.product" as never), render: (r: OsIdentificationObservation) => r.product ?? "—" },
+        { key: "version", header: t("osIdentification.version" as never), render: (r: OsIdentificationObservation) => r.version ?? "—" },
+        { key: "status", header: t("col.status"), render: (r: OsIdentificationObservation) => r.status },
+        { key: "confidence", header: t("osIdentification.confidence" as never), render: (r: OsIdentificationObservation) => `${Math.round(r.confidence * 100)}%` },
+        { key: "evidence", header: t("osIdentification.evidence" as never), render: (r: OsIdentificationObservation) => r.evidence || r.technique || "—" },
+      ]} /></CardContent></Card> : null}
       {(Boolean(snapshot.quic) || !!run.quic_observations?.length) && <Card id="run-quic" className="mb-6"><CardHeader><CardTitle>{t("quic.title" as never)}</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("quic.resultsHint" as never)}</p>
         {run.quic_observations?.length ? <DataTable rows={run.quic_observations} rowKey={(r: QuicObservation) => `${r.target}:${r.port ?? "none"}`} columns={[
