@@ -111,6 +111,24 @@ def test_ikev1_and_ikev2_observed_proposals_are_parsed_without_exhaustive_claims
             assert obs["proposal"]["prf"] == "PRF_HMAC_SHA2_256" and obs["proposal"]["key_length_bits"] == "256"
 
 
+
+def test_ikev2_responder_notification_is_observed_without_claiming_a_proposal():
+    line = (
+        "172.31.254.20\\tNotify message 17 (INVALID_KE_PAYLOAD) "
+        "HDR=(CKY-R=0000000000000000, IKEv2)"
+    )
+    observation = parse_ike_scan(line, "IKEv2", 500)
+
+    assert observation["status"] == "observed"
+    assert observation["ike_version"] == "IKEv2"
+    assert observation["exchange"] == "IKE_SA_INIT"
+    assert observation["proposal"] == {}
+    assert observation["evidence"]["proposal_scope"] == (
+        "responder notification; no accepted proposal demonstrated"
+    )
+    assert evaluate_policy(observation, POLICY) == "indeterminate"
+
+
 def test_empty_malformed_and_silent_responses_do_not_become_compliant():
     assert parse_ike_scan("", "IKEv2", 500)["status"] == "timeout"
     assert parse_ike_scan("random UDP payload", "IKEv2", 500)["status"] == "timeout"
