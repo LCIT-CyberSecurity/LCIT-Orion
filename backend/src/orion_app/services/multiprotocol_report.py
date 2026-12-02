@@ -191,11 +191,27 @@ def _markdown_sections(snapshot: dict, outcome: dict, status: str) -> str:
         parts += ["## HTTP application observations", "", "Untrusted response headers only. No HTML body, cookies or authentication data is collected. Security headers are recorded as presence observations without scoring.", "",
                   _md_table(("Target", "Port", "Scheme", "Status", "HTTP", "Technical headers", "Security headers", "Hints", "State", "Confidence", "Limitations"),
                             [(item.get("target"), item.get("port"), item.get("scheme"), item.get("status_code"), item.get("http_version"), item.get("headers") or {}, item.get("security_headers") or {}, item.get("technology_hints") or [], item.get("status"), item.get("confidence"), item.get("limitation")) for item in observations]), ""]
+    os_config = snapshot.get("os_identification") or {}
+    if os_config.get("enabled"):
+        from orion_app.services.os_identification import identify
+        targets = sorted({target for item in snapshot.get("passes", []) for target in item.get("targets", [])})
+        observations = identify(outcome.get("service_observations") or [], targets, os_config, enabled=True,
+                                existing_observations=os_config.get("existing_observations") or [])
+        parts += ["## OS and equipment hints", "", "Evidence-backed hints only; no OS fingerprinting or additional probe.", "",
+                  _md_table(("Target", "Family", "Product", "Version", "State", "Confidence", "Technique", "Evidence", "Limitation"),
+                            [(item.get("target"), item.get("family"), item.get("product"), item.get("version"), item.get("status"),
+                              f"{item.get('confidence', 0):.0%}", item.get("technique"), item.get("evidence"), item.get("limitation")) for item in observations]), ""]
     quic_config = snapshot.get("quic")
     if quic_config:
         observations = outcome.get("quic_observations") or []
         parts += ["## QUIC / HTTP/3", "", f"{_result_state(observations, status)} UDP ports: {quic_config.get('ports') or 'not recorded'}; scan state: {status}.", "",
                   _md_table(("Target", "UDP", "Probe", "QUIC", "TLS", "ALPN", "Cipher"), [(item.get("target"), item.get("port"), item.get("status"), item.get("quic_version"), item.get("tls_version"), item.get("alpn"), item.get("cipher_suite")) for item in observations]), ""]
+    udp_config = snapshot.get("udp_discovery") or {}
+    if udp_config.get("enabled"):
+        observations = outcome.get("udp_observations") or []
+        parts += ["## UDP discovery", "", "Empty datagrams only; no application response data is retained. Silent probes remain open|filtered and indeterminate.", "",
+                  _md_table(("Target", "UDP", "State", "Response", "Method", "Source", "Probe", "Zone", "Observed at", "Confidence", "Limitation"),
+                            [(item.get("target"), item.get("port"), item.get("state"), item.get("response_kind"), item.get("method"), item.get("source"), item.get("probe_location"), ", ".join(item.get("zones") or []), item.get("observed_at"), item.get("confidence"), item.get("limitation")) for item in observations]), ""]
     return "\n".join(parts).rstrip()
 
 
@@ -249,10 +265,30 @@ def build_sections(snapshot: dict, outcome: dict) -> tuple[list[tuple[str, str]]
                                  "Untrusted response headers only. No HTML body, cookies or authentication data is collected.",
                                  _table(("Target", "Port", "Scheme", "Status", "HTTP", "Technical headers", "Security headers (observed)", "Hints", "State", "Confidence", "Limitations"), rows)))
         links.append(("control-http-fingerprinting", "HTTP observations"))
+    os_config = snapshot.get("os_identification") or {}
+    if os_config.get("enabled"):
+        from orion_app.services.os_identification import identify
+        targets = sorted({target for item in snapshot.get("passes", []) for target in item.get("targets", [])})
+        observations = identify(outcome.get("service_observations") or [], targets, os_config, enabled=True,
+                                existing_observations=os_config.get("existing_observations") or [])
+        rows = [(item.get("target"), item.get("family"), item.get("product"), item.get("version"), item.get("status"),
+                 f"{item.get('confidence', 0):.0%}", item.get("technique"), item.get("evidence"), item.get("limitation")) for item in observations]
+        section = _section("control-os-identification", "OS and equipment hints",
+                           "Evidence-backed hints only; no OS fingerprinting or additional probe.",
+                           _table(("Target", "Family", "Product", "Version", "State", "Confidence", "Technique", "Evidence", "Limitation"), rows))
+        links.append(("control-os-identification", "OS / equipment hints"))
+        sections.append(section)
     quic = _quic_section(outcome.get("quic_observations") or [], snapshot.get("quic"), status)
     if quic:
         links.append(("control-quic", "QUIC"))
         sections.append(quic)
+    udp_config = snapshot.get("udp_discovery") or {}
+    if udp_config.get("enabled"):
+        observations = outcome.get("udp_observations") or []
+        rows = [(item.get("target"), item.get("port"), item.get("state"), item.get("response_kind"), item.get("method"), item.get("source"), item.get("probe_location"), ", ".join(item.get("zones") or []), item.get("observed_at"), item.get("confidence"), item.get("limitation")) for item in observations]
+        sections.append(_section("control-udp-discovery", "UDP discovery", "Empty datagrams only. Silent UDP probes are open|filtered and indeterminate.",
+                                 _table(("Target", "UDP", "State", "Response", "Method", "Source", "Probe", "Zone", "Observed at", "Confidence", "Limitation"), rows)))
+        links.append(("control-udp-discovery", "UDP discovery"))
     markdown = _markdown_sections(snapshot, outcome, status)
     return links, "".join(sections), markdown
 
@@ -260,10 +296,12 @@ def build_sections(snapshot: dict, outcome: dict) -> tuple[list[tuple[str, str]]
 def finalize_multiprotocol_reports(snapshot: dict, outcome: dict, export_dir: Path, run_id: str) -> list[str]:
     controls = set(snapshot.get("enabled_controls") or [snapshot.get("control_type", "tls")])
     mail_enabled = bool((snapshot.get("mail_security") or {}).get("enabled"))
+    os_enabled = bool((snapshot.get("os_identification") or {}).get("enabled"))
     service_enabled = bool((snapshot.get("service_identification") or {}).get("enabled"))
     http_enabled = bool((snapshot.get("http_fingerprinting") or {}).get("enabled"))
     quic_enabled = bool(snapshot.get("quic"))
-    if len(controls) < 2 and not mail_enabled and not service_enabled and not quic_enabled and not http_enabled:
+    udp_enabled = bool((snapshot.get("udp_discovery") or {}).get("enabled"))
+    if len(controls) < 2 and not mail_enabled and not service_enabled and not quic_enabled and not http_enabled and not udp_enabled and not os_enabled:
         return []
     links, sections, markdown_sections = build_sections(snapshot, outcome)
     formats = set(snapshot.get("export_formats") or [])

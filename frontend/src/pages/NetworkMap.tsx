@@ -438,6 +438,14 @@ export default function NetworkMap() {
                 <small>{observation.technology_hints.map((hint) => hint.name).join(" · ") || observation.limitation}</small>
               </article>)}</div>
             </>}
+            {!!host.scan.udp_observations?.length && <><h3>{t("udpDiscovery.title" as never)} <small>{host.scan.udp_observations.length}</small></h3>
+              <p className="text-xs text-muted">{t("udpDiscovery.noResults" as never)} {host.scan.udp_scan_finished_at ? new Date(host.scan.udp_scan_finished_at).toLocaleString(locale) : ""}</p>
+              <div className="network-map-endpoints">{host.scan.udp_observations.map((observation: { target: string; port: number | null; state: string; response_kind: string; status: string; limitation: string }, index: number) => <article key={`${observation.target}:${observation.port ?? "none"}:${index}`}>
+                <div><strong>{observation.target}</strong><span>{observation.port ? `:${observation.port}/udp` : ""}</span></div>
+                <small>{observation.state} · {observation.response_kind} · {observation.status}</small>
+                <small>{observation.limitation}</small>
+              </article>)}</div>
+            </>}
             <div className="network-map-severity-list">{severityEntries.map(([key, count]) => <span key={key} className={`severity-${key}`}>{t(`map.${key}` as never)} <b>{count}</b></span>)}</div>
             <h3>{t("map.endpoints")} <small>{host.scan.endpoints.length}</small></h3>
             <div className="network-map-endpoints">{host.scan.endpoints.map((endpoint) => <article key={endpoint.endpoint_id}>

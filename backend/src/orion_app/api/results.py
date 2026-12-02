@@ -130,7 +130,10 @@ def get_result(run_id: uuid.UUID, request: Request, db: DbSession = Depends(get_
         "mail_security_results": r.mail_security_results or [],
         "service_observations": r.service_observations or [],
         "http_observations": r.http_observations or [],
+        "udp_observations": r.udp_observations or [],
+        "os_identification_observations": _os_identification(r.config_snapshot or {}, r.service_observations or []),
         "quic_observations": r.quic_observations or [],
+        "host_discovery_observations": r.host_discovery_observations or [],
         "ssh_observations": [
             {"target": x.target, "port": x.port, "status": x.status, "verdict": x.verdict, "banner": x.banner,
              "algorithms": x.algorithms, "host_keys": x.host_keys, "fingerprints": x.fingerprints, "evidence": x.evidence}
@@ -142,6 +145,16 @@ def get_result(run_id: uuid.UUID, request: Request, db: DbSession = Depends(get_
     out["endpoint_errors"] = {eid: errors for eid, errors, _ in rows if errors}
     out["untested_checks"] = {eid: untested for eid, _, untested in rows if untested}
     return out
+
+
+def _os_identification(snapshot: dict, service_observations: list[dict]) -> list[dict]:
+    settings = snapshot.get("os_identification") or {}
+    if not settings.get("enabled"):
+        return []
+    from orion_app.services.os_identification import identify
+    targets = sorted({str(item.get("target")) for item in snapshot.get("passes", []) for item in item.get("targets", [])})
+    return identify(service_observations, targets, settings, enabled=True,
+                    existing_observations=settings.get("existing_observations") or [])
 
 
 @router.get("/{run_id}/endpoints", response_model=EndpointPage, responses={k: ERRORS[k] for k in (401, 403, 404)}, summary="TLS endpoints of a scan",
