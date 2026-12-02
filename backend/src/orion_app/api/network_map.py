@@ -35,8 +35,9 @@ from orion_app.models import (
     User,
 )
 from orion_app.services import audit
-from orion_app.services.snmp_discovery import MAX_TARGETS
 from orion_app.services.map_dns import enrich_map_nodes
+from orion_app.services.remote_probe_runs import remote_exposure_rows_for_targets
+from orion_app.services.snmp_discovery import MAX_TARGETS
 
 router = APIRouter(prefix="/api/map", tags=["network-map"])
 reader = require_role(Role.USER)
@@ -275,10 +276,23 @@ class SearchOut(BaseModel):
     zone_ids: list[str] = []
 
 
+class RemoteObservationOut(BaseModel):
+    target: str
+    engine: str
+    protocol: str
+    port: int | None
+    probe: str
+    zone: str
+    state: str
+    observed_at: str
+    limitation: str
+
+
 class HostDetailOut(BaseModel):
     target: dict
     scan: dict | None
     findings: list[dict]
+    remote_observations: list[RemoteObservationOut] = Field(default_factory=list)
 
 
 def _zone_out(db: DbSession, zone: NetworkZone) -> dict:
@@ -754,7 +768,8 @@ def host_detail(target_id: uuid.UUID, db: DbSession = Depends(get_db), _: User =
     return {"target": {"id": str(target.id), "name": target.name, "value": target.value, "kind": target.kind, "ports": target.ports,
                        "description": target.description, "si_ids": si_ids,
                        "zones": [{"id": str(z.id), "name": z.name} for z in zones]},
-            "scan": latest, "findings": findings}
+            "scan": latest, "findings": findings,
+            "remote_observations": remote_exposure_rows_for_targets(db, {target.value})}
 
 
 @router.get("/search", response_model=list[SearchOut])
