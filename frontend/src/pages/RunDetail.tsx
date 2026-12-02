@@ -13,6 +13,7 @@ import { GroupedEndpoints } from "../components/GroupedEndpoints";
 import { GradeBadge } from "../components/GradeBadge";
 import { IpsecObservations } from "../components/IpsecObservations";
 import { PkiTrust } from "../components/PkiTrust";
+import { RemoteExposureMatrix } from "../components/RemoteExposureMatrix";
 import { ScanProgress } from "../components/ScanProgress";
 import { useI18n } from "../i18n";
 import type { TlsCheckResult } from "../lib/tlsChecks";
@@ -169,6 +170,7 @@ export default function RunDetail() {
           { key: "observations", header: t("probe.observations" as never), values: (row) => row.observations.map((item) => JSON.stringify(item.payload)), render: (row) => <code className="block max-w-2xl whitespace-pre-wrap break-all text-xs">{row.observations.map((item) => `${formatDate(item.received_at, locale)} · ${JSON.stringify(item.payload)}`).join("\n") || row.error || "Indeterminate"}</code> },
         ]} />
       </Card> : null}
+      {run.remote_probe_observations?.length ? <RemoteExposureMatrix tasks={run.remote_probe_observations} /> : null}
       <Card className="mb-6"><CardHeader><CardTitle>{t("run.controlNavigation" as never)}</CardTitle></CardHeader><CardContent className="flex flex-wrap gap-2">
         {enabledControls.has("tls") && <Button asChild variant="outline" size="sm"><a href="#run-tls">TLS / PKI</a></Button>}
         {enabledControls.has("ssh") && <Button asChild variant="outline" size="sm"><a href="#run-ssh">SSH</a></Button>}
