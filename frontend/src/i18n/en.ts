@@ -789,6 +789,8 @@ export const en = {
   "map.provenanceHint": "Topology shown here is explicitly sourced; unrecorded links do not imply isolation.",
   "map.host": "Host exposure",
   "map.noScan": "No TLS scan result is associated with this target.",
+  "map.remoteObservations": "Remote probe observations",
+  "map.remoteObservationHint": "Each row preserves its probe, zone and observation time. Unknown or silent results do not prove that a service is absent.",
   "map.profilePorts": "Profile ports",
   "map.unknown": "Unknown",
   "map.lastScan": "Last scan",
