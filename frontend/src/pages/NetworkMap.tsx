@@ -420,6 +420,15 @@ export default function NetworkMap() {
         {host && selected && <aside className="network-map-detail" aria-label={t("map.host")}>
           <div className="network-map-detail-head"><div><span className="network-map-eyebrow">{t("map.host")}</span><h2>{host.target.name || host.target.value}</h2><code>{host.target.value}</code></div><button type="button" aria-label={t("map.closePanel")} onClick={() => { setHost(undefined); setSelected(undefined); }}><X size={18} /></button></div>
           <div className="network-map-detail-meta"><span>{[...systems.filter((item) => host.target.si_ids.includes(item.id)).map((item) => item.name), ...host.target.zones.map((item) => item.name)].join(" · ") || t("map.zone")}</span><span>{host.target.ports || t("map.profilePorts")}</span></div>
+          {host.remote_observations.length > 0 && <><h3>{t("map.remoteObservations" as never)} <small>{host.remote_observations.length}</small></h3>
+            <p className="text-xs text-muted">{t("map.remoteObservationHint" as never)}</p>
+            <div className="network-map-endpoints">{host.remote_observations.map((observation, index) => <article key={`${observation.probe}:${observation.zone}:${observation.engine}:${observation.protocol}:${observation.port ?? "none"}:${index}`}>
+              <div><strong>{observation.engine} · {observation.protocol}{observation.port === null ? "" : ` · ${observation.port}`}</strong><span>{observation.state}</span></div>
+              <small>{observation.probe} · {observation.zone}</small>
+              <small>{observation.observed_at ? new Date(observation.observed_at).toLocaleString(locale) : "—"}</small>
+              {observation.limitation && <small>{observation.limitation}</small>}
+            </article>)}</div>
+          </>}
           {!host.scan ? <p className="network-map-no-scan">{t("map.noScan")}</p> : <>
             <div className="network-map-scan-summary"><span>{t("map.lastScan")}</span><time>{new Date(host.scan.finished_at).toLocaleString(locale)}</time><strong>{host.scan.status}</strong></div>
             {!!host.scan.services?.length && <><h3>{t("service.results" as never)} <small>{host.scan.services.length}</small></h3>
