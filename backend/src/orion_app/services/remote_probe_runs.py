@@ -42,9 +42,16 @@ HOST_STATUSES = {"response", "icmp_error", "no_response", "not_tested", "error"}
 MAC_ADDRESS = re.compile(r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$")
 
 
-def _remote_exposure_report_rows(db, run_id: uuid.UUID) -> list[dict]:
+def _remote_exposure_report_rows(
+    db, run_id: uuid.UUID, *, task_ids: set[uuid.UUID] | None = None
+) -> list[dict]:
     """Build report rows from stored task evidence, constrained to each task's request."""
-    tasks = db.execute(select(RemoteProbeTask).where(RemoteProbeTask.run_id == run_id)
+    task_query = select(RemoteProbeTask).where(RemoteProbeTask.run_id == run_id)
+    if task_ids is not None:
+        if not task_ids:
+            return []
+        task_query = task_query.where(RemoteProbeTask.id.in_(task_ids))
+    tasks = db.execute(task_query
                        .order_by(RemoteProbeTask.created_at, RemoteProbeTask.id)).scalars().all()
     rows = []
     for task in tasks:
@@ -108,6 +115,35 @@ def _remote_exposure_report_rows(db, run_id: uuid.UUID) -> list[dict]:
                              "state": state, "observed_at": events[-1].received_at.isoformat() if events and events[-1].received_at else "",
                              "limitation": limitation})
     return rows
+
+
+def remote_exposure_rows_for_targets(db, target_values: set[str], *, max_tasks: int = 250,
+                                     max_observations: int = 100) -> list[dict]:
+    """Return recent per-probe observations for existing inventory targets, without inferring topology."""
+    if not target_values:
+        return []
+    tasks = db.execute(
+        select(RemoteProbeTask)
+        .where(RemoteProbeTask.run_id.is_not(None))
+        .order_by(RemoteProbeTask.created_at.desc(), RemoteProbeTask.id.desc())
+        .limit(max_tasks)
+    ).scalars().all()
+    matching_by_run: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for task in tasks:
+        request = task.request_payload if isinstance(task.request_payload, dict) else {}
+        targets = request.get("targets") if isinstance(request.get("targets"), list) else []
+        if target_values.intersection(value for value in targets if isinstance(value, str)):
+            matching_by_run.setdefault(task.run_id, set()).add(task.id)
+
+    newest: dict[tuple, dict] = {}
+    for run_id, task_ids in matching_by_run.items():
+        rows = _remote_exposure_report_rows(db, run_id, task_ids=task_ids)
+        for row in reversed(rows):
+            if row["target"] not in target_values:
+                continue
+            key = (row["target"], row["engine"], row["protocol"], row["port"], row["probe"], row["zone"])
+            newest.setdefault(key, row)
+    return list(newest.values())[:max_observations]
 
 
 def _probe_task_for_probe(
