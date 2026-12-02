@@ -45,7 +45,7 @@ def validate_task(task: Any) -> dict[str, Any]:
     except (ValueError, AttributeError):
         raise TaskValidationError("task_id must be a UUID") from None
     kind = task.get("kind")
-    if kind not in ALLOWED_KINDS:
+    if not isinstance(kind, str) or kind not in ALLOWED_KINDS:
         raise TaskValidationError("unsupported task kind")
     targets = task.get("targets")
     if not isinstance(targets, list) or not targets or len(targets) > MAX_TARGETS:

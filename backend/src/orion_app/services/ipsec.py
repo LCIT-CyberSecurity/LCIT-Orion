@@ -120,7 +120,23 @@ def parse_ike_scan(stdout: str, version: str, port: int) -> dict[str, Any]:
         return {"status": "timeout", "port": port, "ike_version": "", "exchange": "", "proposal": {}, "evidence": {}}
     line = lines[0]
     version_match = re.search(r"\bversion\s*=\s*(\d+)\.", line, re.I)
-    if not version_match or version_match.group(1) not in {"1", "2"}:
+    if not version_match:
+        if version == "IKEv2" and re.search(r"\bIKEv2\b", line):
+            return {
+                "status": "observed",
+                "port": port,
+                "ike_version": "IKEv2",
+                "exchange": "IKE_SA_INIT",
+                "proposal": {},
+                "evidence": {
+                    "decoder": "ike-scan",
+                    "response": line[:1200],
+                    "proposal_scope": "responder notification; no accepted proposal demonstrated",
+                },
+            }
+        return {"status": "error", "port": port, "ike_version": "", "exchange": "", "proposal": {},
+                "evidence": {"error": "IKE response has no supported version field", "response": line[:1200]}}
+    if version_match.group(1) not in {"1", "2"}:
         return {"status": "error", "port": port, "ike_version": "", "exchange": "", "proposal": {},
                 "evidence": {"error": "IKE response has no supported version field", "response": line[:1200]}}
     observed_version = "IKEv1" if version_match.group(1) == "1" else "IKEv2"

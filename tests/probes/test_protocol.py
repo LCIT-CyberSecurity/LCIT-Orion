@@ -26,6 +26,10 @@ def test_task_is_typed_and_bounded():
         validate_task(
             {"task_id": str(uuid.uuid4()), "kind": "shell", "targets": ["192.0.2.10"]}
         )
+    with pytest.raises(TaskValidationError, match="unsupported"):
+        validate_task(
+            {"task_id": str(uuid.uuid4()), "kind": ["tls"], "targets": ["192.0.2.10"]}
+        )
     with pytest.raises(TaskValidationError, match="timeout_seconds"):
         validate_task(
             {

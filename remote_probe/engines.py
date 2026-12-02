@@ -8,6 +8,23 @@ import threading
 from typing import Any
 
 
+def _tls_findings_by_endpoint(findings: dict[Any, Any]) -> dict[str, Any]:
+    """Convert the local TLS collector's tuple keys into JSON-safe endpoint IDs."""
+    serialized: dict[str, Any] = {}
+    for key, value in findings.items():
+        if (
+            not isinstance(key, tuple)
+            or len(key) != 2
+            or not isinstance(key[0], str)
+            or isinstance(key[1], bool)
+            or not isinstance(key[1], int)
+            or not 1 <= key[1] <= 65535
+        ):
+            raise TypeError("TLS collector returned an invalid endpoint key")
+        serialized[f"{key[0]}:{key[1]}/tcp"] = value
+    return serialized
+
+
 class ProbeEngineExecutor:
     """Execute only installed Orion engines against the probe's pinned addresses."""
 
@@ -89,7 +106,7 @@ class ProbeEngineExecutor:
                         "port": port,
                         "status": "observed" if rows else "indeterminate",
                         "rows": rows,
-                        "findings": findings,
+                        "findings": _tls_findings_by_endpoint(findings),
                     }
                 )
         return {"observations": observations, "cancelled": cancel.is_set()}

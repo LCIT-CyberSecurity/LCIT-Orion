@@ -438,6 +438,18 @@ def dispatch_task(
     }
 
 
+def _probe_task_for_probe(
+    db: DbSession, task_id: uuid.UUID | None, probe_id: uuid.UUID
+) -> RemoteProbeTask | None:
+    """Return a task only when it belongs to the probe reporting its result."""
+    if task_id is None:
+        return None
+    task = db.get(RemoteProbeTask, task_id)
+    if task is None or task.probe_id != probe_id:
+        return None
+    return task
+
+
 @router.post("/{probe_id}/sync")
 def sync_probe(
     probe_id: uuid.UUID, request: Request, db: DbDependency, user: OperatorDependency
@@ -482,7 +494,8 @@ def sync_probe(
             task_id = uuid.UUID(str(payload.get("task_id")))
         except (ValueError, TypeError, AttributeError):
             pass
-        if task_id and db.get(RemoteProbeTask, task_id) is None:
+        task = _probe_task_for_probe(db, task_id, probe.id)
+        if task is None:
             task_id = None
         record = RemoteProbeEvent(
             probe_id=probe.id,
@@ -498,17 +511,20 @@ def sync_probe(
                 imported += 1
             except IntegrityError:
                 pass
-        if task_id:
-            task = db.get(RemoteProbeTask, task_id)
-            if task and payload.get("status") in {
+        if (
+            task_id
+            and task
+            and payload.get("status")
+            in {
                 "completed",
                 "failed",
                 "cancelled",
                 "interrupted",
-            }:
-                task.status = payload["status"]
-                task.error = str(payload.get("error", ""))[:80]
-                task.finished_at = datetime.now(UTC)
+            }
+        ):
+            task.status = payload["status"]
+            task.error = str(payload.get("error", ""))[:80]
+            task.finished_at = datetime.now(UTC)
     if events:
         probe.pending_ack_cursor = next_cursor
     probe.last_seen_at = datetime.now(UTC)
