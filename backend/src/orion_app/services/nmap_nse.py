@@ -20,6 +20,7 @@ SCRIPT_PORTS = {"smb2-time": frozenset({445}), "smb2-capabilities": frozenset({1
 MAX_OUTPUT_BYTES = 8192
 MAX_NODES = 64
 MAX_TEXT = 2048
+NMAP_DOCTYPE = b"<!DOCTYPE nmaprun>"
 
 
 def validate_profile(settings: Any) -> dict[str, Any]:
@@ -74,8 +75,15 @@ def _structured(node: ET.Element, budget: list[int], depth: int = 0) -> Any:
 def parse_nmap_xml(payload: bytes | str, target: str, allowed_ports: set[int] | None = None,
                    allowed_scripts: set[str] | None = None) -> list[dict[str, Any]]:
     raw = payload.encode() if isinstance(payload, str) else payload
-    if len(raw) > MAX_OUTPUT_BYTES or b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+    upper = raw.upper()
+    if len(raw) > MAX_OUTPUT_BYTES or b"<!ENTITY" in upper:
         raise ValueError("Nmap NSE XML exceeded the safe parser limits")
+    if b"<!DOCTYPE" in upper:
+        if raw.count(NMAP_DOCTYPE) != 1:
+            raise ValueError("Nmap NSE XML contained an unsupported document type")
+        raw = raw.replace(NMAP_DOCTYPE, b"", 1)
+        if b"<!DOCTYPE" in raw.upper():
+            raise ValueError("Nmap NSE XML contained an unsupported document type")
     root = ET.fromstring(raw)
     expected = ALLOWED_PORTS if allowed_ports is None else set(allowed_ports) & ALLOWED_PORTS
     scripts_allowed = ALLOWLIST if allowed_scripts is None else set(allowed_scripts) & ALLOWLIST
@@ -105,6 +113,40 @@ def parse_nmap_xml(payload: bytes | str, target: str, allowed_ports: set[int] | 
                             "status": "observed", "source": SOURCE, "method": "Nmap NSE on a previously verified open TCP port",
                             "script_set_version": SCRIPT_SET_VERSION, "observed_at": now, "confidence": 0.5,
                             "limitation": "Unauthenticated SMB negotiation observation; remote claims may be incomplete or misleading."})
+            nodes += 1
+            if nodes >= MAX_NODES:
+                return results
+    # Nmap hostrule scripts (including the allowlisted SMB scripts) appear
+    # under hostscript, with no port attribute. Attribute them only when this
+    # invocation verified exactly one compatible open TCP port; otherwise the
+    # script's service/port cannot be established from the XML.
+    verified_ports: set[int] = set()
+    for port_node in root.findall(".//host/ports/port"):
+        if port_node.get("protocol") != "tcp":
+            continue
+        try:
+            port = int(port_node.get("portid", ""))
+        except ValueError:
+            continue
+        state = port_node.find("state")
+        if port in expected and state is not None and state.get("state") == "open":
+            verified_ports.add(port)
+    for hostscript in root.findall(".//host/hostscript"):
+        for script in hostscript.findall("script"):
+            script_id = script.get("id", "")
+            if script_id not in scripts_allowed:
+                continue
+            compatible = verified_ports & SCRIPT_PORTS[script_id]
+            if len(compatible) != 1:
+                continue
+            port = next(iter(compatible))
+            data = _structured(script, [MAX_NODES]) if list(script) else {}
+            results.append({"observation_type": "nse", "target": target, "port": port, "transport": "tcp",
+                            "port_state": "open", "script_id": script_id, "data": data,
+                            "output": _safe_text(script.get("output", "")), "status": "observed",
+                            "source": SOURCE, "method": "Nmap NSE host script with one verified compatible open TCP port",
+                            "script_set_version": SCRIPT_SET_VERSION, "observed_at": now, "confidence": 0.5,
+                            "limitation": "Unauthenticated SMB negotiation observation; host-scoped NSE output has no explicit port and is attributed only when one compatible open port was verified."})
             nodes += 1
             if nodes >= MAX_NODES:
                 return results

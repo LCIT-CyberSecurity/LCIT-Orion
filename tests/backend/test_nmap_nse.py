@@ -29,6 +29,30 @@ def test_allowlisted_parser_captures_structured_smb_only():
     assert all("unapproved" not in str(row) and "http-title" not in str(row) for row in rows)
 
 
+def test_allowlisted_parser_accepts_only_nmaps_standard_doctype():
+    payload = b'<?xml version="1.0"?>\n<!DOCTYPE nmaprun>\n' + XML
+
+    rows = nmap_nse.parse_nmap_xml(payload, "192.0.2.5", {445})
+
+    assert [row["script_id"] for row in rows] == ["smb2-time", "smb2-capabilities"]
+
+
+def test_allowlisted_parser_accepts_hostscript_only_with_one_compatible_open_port():
+    payload = b"""<nmaprun><host><ports>
+<port protocol='tcp' portid='445'><state state='open'/></port>
+<port protocol='tcp' portid='139'><state state='open'/></port>
+</ports><hostscript><script id='smb2-capabilities' output='capabilities'><elem key='capability'>SMB2</elem></script>
+</hostscript></host></nmaprun>"""
+
+    rows = nmap_nse.parse_nmap_xml(payload, "192.0.2.5", {445})
+    ambiguous = nmap_nse.parse_nmap_xml(payload, "192.0.2.5", {139, 445})
+
+    assert len(rows) == 1
+    assert rows[0]["port"] == 445 and rows[0]["status"] == "observed"
+    assert "host-scoped" in rows[0]["limitation"]
+    assert ambiguous == []
+
+
 def test_xml_and_profile_limits_reject_arbitrary_scripts_and_entities():
     assert nmap_nse.validate_profile({})["enabled"] is False
     for profile in ({"enabled": True, "scripts": ["smb-unapproved-script"]},
