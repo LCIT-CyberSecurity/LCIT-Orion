@@ -1,6 +1,7 @@
 # User guide (WebUI)
 
 For optional QUIC / HTTP/3 scans and interpretation limits, see [QUIC / HTTP/3](quic-http3.md).
+For optional ICMP and local-link host reachability observations, see [Host reachability observations](host-discovery.md).
 
 ## Roles (global, not per SI)
 | Role | Can |

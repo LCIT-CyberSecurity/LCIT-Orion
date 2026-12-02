@@ -28,6 +28,7 @@ from orion_app.models import Role, User
 from orion_app.models.user import role_at_least
 from orion_app.services import audit, external_access
 from orion_app.services.external_access import AccessError, Principal
+from orion_app.services.technical_inventory import list_assets as list_technical_assets
 
 PER_KEY_PER_MINUTE = 120
 FAILURES_PER_IP_PER_MINUTE = 30
@@ -98,6 +99,43 @@ class ScanSummary(BaseModel):
     endpoints_not_fully_tested_count: int
 
 
+class InventoryObservation(BaseModel):
+    protocol: str
+    port: int | None = None
+    value: dict[str, str] = Field(default_factory=dict)
+    method: str
+    evidence: list[str] = Field(default_factory=list)
+    source: str
+    origin: str
+    probe_ids: list[str] = Field(default_factory=list)
+    zone_ids: list[str] = Field(default_factory=list)
+    observed_at: datetime | None = None
+    confidence: float | None = None
+    scope: str
+    identity_link: str
+    identity_ambiguous: bool = False
+    status: str
+    coverage: str = ""
+
+
+class InventoryAsset(BaseModel):
+    id: uuid.UUID
+    kind: str
+    name: str
+    aliases: list[str] = Field(default_factory=list)
+    properties: dict[str, Any] = Field(default_factory=dict)
+    tags: list[str] = Field(default_factory=list)
+    si_ids: list[str] = Field(default_factory=list)
+    groups: list[NamedRef] = Field(default_factory=list)
+    zones: list[NamedRef] = Field(default_factory=list)
+    observations: list[InventoryObservation] = Field(default_factory=list)
+
+
+class InventoryPage(BaseModel):
+    items: list[InventoryAsset]
+    pagination: dict[str, int | bool]
+
+
 # ---- authentication ----
 def _deny(request: Request, db: DbSession, reason: str) -> HTTPException:
     """Every failure is the same 401 for the caller; the reason is only audited (and the audit itself is throttled)."""
@@ -156,6 +194,33 @@ def list_scans(
     return results.list_results(status=status, definition_id=definition_id, si=si, tag=tag, mine=mine, requested_by=None,
                                 started_after=started_after, started_before=started_before, finished_after=None, finished_before=None,
                                 limit=limit, offset=offset, db=db, user=who.user)
+
+
+@router.get("/inventory/assets", response_model=InventoryPage,
+            responses={401: UNAUTHORIZED, 429: ERRORS[429]}, summary="Normalized technical asset inventory",
+            description=("Read-only normalized view of registered targets and network devices, their existing "
+                         "classification and bounded discovery observations. Identities are never merged on IP "
+                         "alone. `probe_id` filters observation evidence; zones describe configured exposure views, "
+                         "not inferred boundaries."))
+def inventory_assets(
+    request: Request,
+    kind: Annotated[str, Query(pattern="^(all|target|device)$", description="Asset record kinds to include.")] = "all",
+    q: Annotated[str, Query(max_length=255, description="Substring of the asset name or address.")] = "",
+    tag: Annotated[str | None, Query(max_length=60, description="Exact classification tag.")] = None,
+    si: Annotated[uuid.UUID | None, Query(description="Information system, including its direct sub-system.")] = None,
+    group_id: Annotated[uuid.UUID | None, Query(description="Target group id.")] = None,
+    zone_id: Annotated[uuid.UUID | None, Query(description="Configured network zone id.")] = None,
+    probe_id: Annotated[uuid.UUID | None, Query(description="Only observation evidence recorded for this selected probe.")] = None,
+    limit: Limit = 25, offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
+    who: Principal = Depends(principal), db: DbSession = Depends(get_db),
+) -> dict:
+    page = list_technical_assets(db, kind=kind, q=q, tag=tag, si=si, group_id=group_id,
+                                 zone_id=zone_id, probe_id=probe_id, limit=limit, offset=offset)
+    audit.record(db, "external_api.inventory_read", actor=who.user, resource_type="technical_inventory",
+                 resource_id="assets", ip_address=client_ip(request),
+                 request_id=getattr(request.state, "request_id", ""), detail={"prefix": who.prefix})
+    db.commit()
+    return page
 
 
 @router.get("/scans/{scan_id}", response_model=ExtScanDetail, responses={k: ERRORS[k] for k in (401, 404, 429)}, summary="Scan detail",
