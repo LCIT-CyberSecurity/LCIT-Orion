@@ -1,7 +1,10 @@
-from types import SimpleNamespace
 from pathlib import Path
+from types import SimpleNamespace
 
-from orion_app.services.multiprotocol_report import build_sections, finalize_multiprotocol_reports
+from orion_app.services.multiprotocol_report import (
+    build_sections,
+    finalize_multiprotocol_reports,
+)
 from orion_app.services.runs import _format_of
 
 
@@ -113,3 +116,28 @@ def test_ipsec_detail_export_keeps_its_schema_in_a_non_tls_multiprotocol_run():
     run = SimpleNamespace(control_type="multi", config_snapshot={"enabled_controls": ["ipsec", "ssh"]})
 
     assert _format_of(Path("ipsec-results.html"), run) == "ipsec_html"
+
+
+def test_remote_exposure_matrix_is_included_in_report_and_csv_is_formula_safe(tmp_path):
+    snapshot = {"enabled_controls": ["tls"], "export_formats": ["html", "md", "csv"]}
+    outcome = {
+        "status": "partial",
+        "written_files": [],
+        "remote_probe_observations": [{
+            "target": "=SUM(A1:A2)", "engine": "TLS", "protocol": "tls", "port": 443,
+            "probe": "Probe west", "zone": "West", "state": "unknown",
+            "observed_at": "2026-12-02T10:00:00Z", "limitation": "No response is inconclusive.",
+        }],
+    }
+
+    files = finalize_multiprotocol_reports(snapshot, outcome, tmp_path, "remote-run")
+
+    report = tmp_path / "remote-run" / "multiprotocol-report.html"
+    markdown = tmp_path / "remote-run" / "multiprotocol-report.md"
+    matrix_csv = tmp_path / "remote-run" / "remote-exposure-matrix.csv"
+    assert str(report) in files
+    assert str(markdown) in files
+    assert str(matrix_csv) in files
+    assert "Remote exposure by observation zone" in report.read_text(encoding="utf-8")
+    assert "service absence is not inferred" not in markdown.read_text(encoding="utf-8")
+    assert "'=SUM(A1:A2)" in matrix_csv.read_text(encoding="utf-8")
