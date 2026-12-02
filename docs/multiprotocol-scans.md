@@ -42,6 +42,21 @@ Optional `os_identification` profile settings (`enabled: true`, `max_targets` fr
 
 When `-sV` provides a product and version in separate fields, the reported version is retained as explicit evidence (for example, `Ubuntu Linux` with version `22.04`). A version is not inferred when that field is empty and the banner does not identify one.
 
+Host reachability checks can be enabled in a versioned profile with a `host_discovery` section. They are disabled when omitted and accept only fixed ICMP Echo v4/v6, ARP and IPv6 NDP switches; custom commands and packet contents are not configurable. Each method, target, status, timestamp and limitation is retained with the run. RTT is recorded only after an echo reply. A single unanswered echo is shown as no response with 100% loss for that one packet; it does not mean the host is absent. ARP/NDP are attempted only when the local route has no gateway and the required `arping` / `ndisc6` executable is available to the worker. They are never inferred for a routed target. This collector currently runs only on the central worker; remote-probe runs are marked `not_tested` for these methods. It does not create topology links or merge assets by MAC address.
+
+```yaml
+host_discovery:
+  enabled: true
+  icmp_v4: true
+  icmp_v6: true
+  arp: false
+  ndp: false
+  max_targets: 64
+  timeout_seconds: 2
+  max_parallelism: 4
+  max_duration_seconds: 30
+```
+
 ## SSH findings
 
 SSH policy violations are also stored as run **findings** (category `SSH`), so they appear in the run's findings, the
