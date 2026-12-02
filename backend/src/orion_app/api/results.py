@@ -129,6 +129,7 @@ def get_result(run_id: uuid.UUID, request: Request, db: DbSession = Depends(get_
         "skipped_hosts": r.skipped_hosts or [], "reports": _reports(r, Path(request.app.state.settings.storage_root)),
         "mail_security_results": r.mail_security_results or [],
         "service_observations": r.service_observations or [],
+        "udp_observations": r.udp_observations or [],
         "os_identification_observations": _os_identification(r.config_snapshot or {}, r.service_observations or []),
         "quic_observations": r.quic_observations or [],
         "host_discovery_observations": r.host_discovery_observations or [],

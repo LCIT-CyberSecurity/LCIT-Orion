@@ -23,6 +23,7 @@ from orion_app.services.host_discovery import discover as discover_hosts
 from orion_app.services.host_discovery import write_report as write_host_report
 from orion_app.services.service_identification import identify_services
 from orion_app.services.service_identification import write_report as write_service_report
+from orion_app.services.udp_discovery import probe_udp, write_report as write_udp_report
 from orion_app.services.ssh_audit import audit_target, evaluate_ssh_policy, ssh_security_grade
 from tls_scanner.runner import execute_scan
 
@@ -267,6 +268,15 @@ def main(argv: list[str]) -> int:
         observations = scan_quic(config, snapshot["passes"], snapshot.get("tls_policies") or snapshot.get("policies") or [], cancel)
         files = write_quic_report(observations, Path(payload["export_dir"]), payload["run_id"], snapshot["export_formats"])
         return observations, files
+    def scan_udp_for_snapshot(snapshot: dict):
+        config = snapshot.get("udp_discovery") or {}
+        if not config.get("enabled"):
+            return [], []
+        targets = sorted({target for item in snapshot.get("passes", []) for target in item.get("targets", [])})
+        emit("phase", {"phase": "udp_discovery", "hosts": targets})
+        observations = probe_udp(snapshot["passes"], config, cancel, snapshot.get("target_zones") or {})
+        files = write_udp_report(observations, Path(payload["export_dir"]), payload["run_id"], snapshot["export_formats"])
+        return observations, files
     def scan_mail_for_snapshot(snapshot: dict):
         config = snapshot.get("mail_security") or {}
         if not config.get("enabled") or cancel.is_set():
@@ -295,11 +305,13 @@ def main(argv: list[str]) -> int:
         observations, targets = scan_ssh(snapshot["ssh"], cancel, emit)
         written = write_ssh_reports(observations, Path(payload["export_dir"]), payload["run_id"], snapshot["export_formats"])
         service_observations, service_files = scan_services(snapshot, snapshot["passes"])
+        udp_observations, udp_files = scan_udp_for_snapshot(snapshot)
         result = {"status": "partial" if cancel.is_set() else "completed",
             "report_model": {"statistics": {"ssh_observations": len(observations), "service_observations": len(service_observations)}}, "ssh_observations": observations,
             "service_observations": service_observations,
+            "udp_observations": udp_observations,
             "mail_security_results": scan_mail_for_snapshot(snapshot),
-            "written_files": [*written, *service_files], "scanned_hosts": targets, "skipped_hosts": [], "duration_seconds": 0}
+            "written_files": [*written, *service_files, *udp_files], "scanned_hosts": targets, "skipped_hosts": [], "duration_seconds": 0}
         host_observations, host_metadata, host_files = scan_hosts_for_snapshot(snapshot)
         result["host_discovery_observations"], result["host_discovery_metadata"] = host_observations, host_metadata
         result["written_files"].extend(host_files)
@@ -314,11 +326,16 @@ def main(argv: list[str]) -> int:
             Path(payload["export_dir"]), payload["run_id"], snapshot["export_formats"], cancel, emit,
         )
         service_observations, service_files = scan_services(snapshot, snapshot["passes"])
+        udp_observations, udp_files = scan_udp_for_snapshot(snapshot)
         result = {"status": "partial" if cancel.is_set() else "completed",
             "report_model": {"statistics": {"ipsec_observations": len(observations), "service_observations": len(service_observations)}}, "ipsec_observations": observations,
             "service_observations": service_observations,
+            "udp_observations": udp_observations,
             "mail_security_results": scan_mail_for_snapshot(snapshot),
-            "written_files": [*written, *service_files], "scanned_hosts": targets, "skipped_hosts": [], "duration_seconds": 0}
+            "written_files": [*written, *service_files, *udp_files], "scanned_hosts": targets, "skipped_hosts": [], "duration_seconds": 0}
+        host_observations, host_metadata, host_files = scan_hosts_for_snapshot(snapshot)
+        result["host_discovery_observations"], result["host_discovery_metadata"] = host_observations, host_metadata
+        result["written_files"].extend(host_files)
         finalize_reports(snapshot, result)
         outcome_path.write_text(json.dumps(result, default=str))
         return 0
@@ -333,12 +350,14 @@ def main(argv: list[str]) -> int:
             ssh_observations, ssh_targets = scan_ssh(snapshot["ssh"], cancel, emit)
             ssh_files = write_ssh_reports(ssh_observations, Path(payload["export_dir"]), payload["run_id"], protocol_formats)
         service_observations, service_files = scan_services(snapshot, snapshot["passes"])
+        udp_observations, udp_files = scan_udp_for_snapshot(snapshot)
         result = {"status": "partial" if cancel.is_set() else "completed",
             "report_model": {"statistics": {"ipsec_observations": len(ike_observations), "ssh_observations": len(ssh_observations), "service_observations": len(service_observations)}},
             "ipsec_observations": ike_observations, "ssh_observations": ssh_observations,
             "service_observations": service_observations,
+            "udp_observations": udp_observations,
             "mail_security_results": scan_mail_for_snapshot(snapshot),
-            "written_files": [*ike_files, *ssh_files, *service_files], "scanned_hosts": sorted(set(ike_targets + ssh_targets)),
+            "written_files": [*ike_files, *ssh_files, *service_files, *udp_files], "scanned_hosts": sorted(set(ike_targets + ssh_targets)),
             "skipped_hosts": [], "duration_seconds": 0}
         host_observations, host_metadata, host_files = scan_hosts_for_snapshot(snapshot)
         result["host_discovery_observations"], result["host_discovery_metadata"] = host_observations, host_metadata
@@ -380,6 +399,8 @@ def main(argv: list[str]) -> int:
                                                        protocol_report_formats(payload["snapshot"])))
         outcome.ssh_observations = observations
     mail_security_results = scan_mail_for_snapshot(payload["snapshot"])
+    udp_observations, udp_files = scan_udp_for_snapshot(payload["snapshot"])
+    outcome.written_files.extend(udp_files)
     host_observations, host_metadata, host_files = scan_hosts_for_snapshot(payload["snapshot"])
     outcome.written_files.extend(host_files)
     result = {
@@ -393,6 +414,7 @@ def main(argv: list[str]) -> int:
         "ipsec_observations": getattr(outcome, "ipsec_observations", []),
         "ssh_observations": getattr(outcome, "ssh_observations", []),
         "service_observations": getattr(outcome, "service_observations", service_observations),
+        "udp_observations": udp_observations,
         "quic_observations": getattr(outcome, "quic_observations", quic_observations),
         "host_discovery_observations": host_observations,
         "host_discovery_metadata": host_metadata,

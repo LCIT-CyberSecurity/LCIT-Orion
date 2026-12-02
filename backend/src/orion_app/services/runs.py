@@ -230,6 +230,7 @@ def persist_results(db: DbSession, run: ScanRun, outcome: dict[str, Any], status
     run.mail_security_results = outcome.get("mail_security_results") or None
     run.host_discovery_observations = outcome.get("host_discovery_observations") or None
     run.service_observations = outcome.get("service_observations") or None
+    run.udp_observations = outcome.get("udp_observations") or None
     run.quic_observations = outcome.get("quic_observations") or None
     if run.mail_security_results:
         attach_smtp_observations(run.mail_security_results, model.get("endpoints", []))

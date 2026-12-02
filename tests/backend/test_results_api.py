@@ -146,6 +146,7 @@ def test_run_detail_matches_collected_data(run, auditor):
     assert {r["format"] for r in d["reports"]} >= {"html", "md", "csv", "cbom"} and all(r["available"] for r in d["reports"])
     assert d["error"] is None or isinstance(d["error"], str)
     assert isinstance(d["untested_checks"], dict) and isinstance(d["endpoint_errors"], dict)
+    assert d["udp_observations"] == []  # disabled by default; response contract stays additive
 
 
 def test_unknown_or_malformed_ids(auditor, run):
