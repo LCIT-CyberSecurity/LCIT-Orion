@@ -63,7 +63,8 @@ class RemoteProbeTask(Base):
     __table_args__ = (
         Index("ix_remote_probe_tasks_probe_status", "probe_id", "status"),
         CheckConstraint(
-            "kind IN ('tls', 'ssh', 'ipsec', 'dns')", name="ck_remote_probe_task_kind"
+            "kind IN ('tls', 'ssh', 'ipsec', 'dns', 'host_discovery')",
+            name="ck_remote_probe_task_kind",
         ),
         CheckConstraint(
             "status IN ('queued', 'running', 'completed', 'failed', 'cancelled', 'interrupted')",
@@ -78,7 +79,7 @@ class RemoteProbeTask(Base):
     run_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("scan_runs.id", ondelete="SET NULL"), index=True
     )
-    kind: Mapped[str] = mapped_column(String(12))
+    kind: Mapped[str] = mapped_column(String(16))
     request_payload: Mapped[dict] = mapped_column(JsonType)
     status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
     error: Mapped[str] = mapped_column(String(80), default="")

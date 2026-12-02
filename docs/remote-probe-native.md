@@ -87,7 +87,7 @@ Le service s'exécute sans privilèges, avec `/var/lib/orion-probe` comme seul e
 - TLS utilise le moteur `tls_scanner` Orion, scanne les IP épinglées par résolution locale et fournit le nom d'origine comme SNI. Un hôte sans preuve TLS exploitable reste `indeterminate`; il n'est pas déclaré fermé.
 - SSH réutilise le service `ssh_audit.audit_target` avec `ssh-audit`, sans test de débit ni authentification.
 - IPsec réutilise `services.ipsec.probe_targets` avec deux versions IKE, sans retry et avec parallélisme borné.
-- La découverte hôte accepte uniquement des cibles IP/FQDN déjà validées et des adresses épinglées par l'agent. ICMPv4/v6 émet au plus un echo par cible et respecte les budgets de cibles, délai, parallélisme et durée transmis par Orion et revalidés localement. Un silence reste `no_response` et ne signifie jamais que l'hôte est absent.
+- La découverte hôte accepte uniquement des cibles IP/FQDN déjà validées et des adresses épinglées par l'agent. ICMPv4/v6 émet au plus un echo par cible et respecte les budgets de cibles, délai, parallélisme et durée transmis par Orion et revalidés localement. Un silence reste `no_response` et ne signifie jamais que l'hôte est absent. Le type de tâche distant est `host_discovery`; sa contrainte de stockage est ajoutée par une migration réversible dédiée, sans changer l'historique.
 - ARP/NDP restent désactivés par défaut. Pour une sonde dédiée au même segment L2, l'administrateur peut installer `iputils-arping` et `ndisc6`, mettre `allow_l2_discovery` à `true` dans le fichier de configuration protégé, puis ajouter un drop-in systemd limité à cette sonde :
 
   ```ini
@@ -100,7 +100,7 @@ Le service s'exécute sans privilèges, avec `/var/lib/orion-probe` comme seul e
   Ne pas appliquer ce drop-in aux sondes qui n'en ont pas besoin. Sans ce choix explicite, l'agent retourne `not_tested` pour ARP/NDP. Même avec l'option activée, le moteur vérifie la route et refuse ARP/NDP si la cible est routée; une MAC n'est jamais présentée comme une identité globale.
 - Les observations de découverte distante restent typées et liées au scan, à la cible, à la sonde/zone et à l'horodatage. Elles apparaissent dans le détail du scan existant; elles ne modifient pas la note TLS et ne créent pas de lien de topologie.
 - La liste des capacités reflète les exécutables disponibles au démarrage. Après installation/retrait d'un moteur, redémarrer le service.
-- La signature testée est une signature de laboratoire; aucune clé de publication officielle n'est fournie. La procédure d'upgrade/rollback, la règle pare-feu automatisée et la recette multi-zones restent à faire. L'installation et le démarrage sous Debian 13 restent `NOT RUN`. Le POC devra aussi mesurer CPU, mémoire, stockage et latence.
+- La signature testée est une signature de laboratoire; aucune clé de publication officielle n'est fournie. La procédure d'upgrade/rollback, la règle pare-feu automatisée et la recette multi-zones restent à faire. L'installation et le démarrage sous Debian 13 restent `NOT RUN` tant que le cycle systemd n'a pas été validé dans un conteneur Debian 13 jetable. Le POC devra aussi mesurer CPU, mémoire, stockage et latence.
 
 ## Lancement depuis une définition ou une planification
 
