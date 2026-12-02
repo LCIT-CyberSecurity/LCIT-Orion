@@ -12,6 +12,9 @@ from orion_app.api.probes import (
     _validate_probe_task_workload,
     _validate_result_page,
 )
+from orion_app.services.remote_probe_runs import (
+    _probe_task_for_probe as _worker_probe_task_for_probe,
+)
 
 
 @pytest.mark.parametrize(
@@ -77,3 +80,20 @@ def test_probe_result_cannot_reference_another_probes_task() -> None:
     task.probe_id = probe_id
     assert _probe_task_for_probe(FakeSession(), task_id, probe_id) is task
     assert _probe_task_for_probe(FakeSession(), None, probe_id) is None
+
+
+def test_worker_result_cannot_reference_another_probes_task() -> None:
+    probe_id, other_probe_id, task_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    task = SimpleNamespace(probe_id=other_probe_id)
+
+    class FakeSession:
+        def get(self, _model, requested_id):
+            assert requested_id == task_id
+            return task
+
+    db = FakeSession()
+    assert _worker_probe_task_for_probe(db, task_id, probe_id) is None
+
+    task.probe_id = probe_id
+    assert _worker_probe_task_for_probe(db, task_id, probe_id) is task
+    assert _worker_probe_task_for_probe(db, None, probe_id) is None

@@ -112,6 +112,6 @@ Dans **Administration → Sondes**, un opérateur peut lancer manuellement une t
 
 Les budgets avant dispatch sont de 32 couples cible-port pour TLS et SSH, et de 128 couples pour IPsec (deux versions IKE). La sonde applique encore une borne après résolution, car un nom DNS peut produire plusieurs adresses. Un dépassement est rejeté et n'est pas converti en résultat « fermé ».
 
-Le panneau permet aussi de synchroniser les événements depuis la sonde et de consulter ses 100 dernières tâches. La synchronisation importe les événements de façon dédupliquée et ne les acquitte qu'après leur commit dans PostgreSQL central. Une page contient au plus 20 événements; plusieurs synchronisations peuvent être nécessaires pour vider un tampon plus important.
+Le panneau permet aussi de synchroniser les événements depuis la sonde et de consulter ses 100 dernières tâches. La synchronisation importe les événements de façon dédupliquée et ne les acquitte qu'après leur commit dans PostgreSQL central. Une page contient au plus 20 événements; plusieurs synchronisations peuvent être nécessaires pour vider un tampon plus important. La corrélation et la mise à jour d'état d'une tâche ne sont acceptées que si cette tâche appartient à la sonde qui a émis l'événement; un identifiant provenant d'une autre sonde reste sans tâche associée.
 
 Les tâches lancées manuellement depuis **Administration → Sondes** restent séparées des définitions et de leurs planifications. Les résultats distants ne modifient pas la note cryptographique d'un scan central.

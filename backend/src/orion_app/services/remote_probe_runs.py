@@ -27,6 +27,18 @@ from remote_probe.protocol import TaskValidationError, validate_task
 TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
 
 
+def _probe_task_for_probe(
+    db, task_id: uuid.UUID | None, probe_id: uuid.UUID
+) -> RemoteProbeTask | None:
+    """Return a task only when it belongs to the probe reporting its result."""
+    if task_id is None:
+        return None
+    task = db.get(RemoteProbeTask, task_id)
+    if task is None or task.probe_id != probe_id:
+        return None
+    return task
+
+
 def _ports(spec: str, kind: str) -> list[int]:
     if kind == "ipsec":
         return [500, 4500]
@@ -89,7 +101,8 @@ def _persist_events(db, probe: RemoteProbe, client: ProbeClient) -> int:
                 task_id = uuid.UUID(str(payload.get("task_id")))
             except (ValueError, TypeError, AttributeError):
                 task_id = None
-            if task_id and db.get(RemoteProbeTask, task_id) is None:
+            task = _probe_task_for_probe(db, task_id, probe.id)
+            if task is None:
                 task_id = None
             with db.begin_nested():
                 db.add(RemoteProbeEvent(probe_id=probe.id, event_id=str(event_id), cursor=cursor,
@@ -99,13 +112,11 @@ def _persist_events(db, probe: RemoteProbe, client: ProbeClient) -> int:
                     imported_total += 1
                 except IntegrityError:
                     pass
-            if task_id:
-                task = db.get(RemoteProbeTask, task_id)
-                event_status = payload.get("status")
-                if task and event_status in TERMINAL:
-                    task.status = event_status
-                    task.error = str(payload.get("error", ""))[:80]
-                    task.finished_at = datetime.now(UTC)
+            event_status = payload.get("status")
+            if task_id and task and event_status in TERMINAL:
+                task.status = event_status
+                task.error = str(payload.get("error", ""))[:80]
+                task.finished_at = datetime.now(UTC)
         if next_cursor != expected:
             raise ValueError("probe returned an invalid result cursor")
         if not events:
