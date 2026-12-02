@@ -58,7 +58,7 @@ class ProbePairBody(BaseModel):
 
 
 class ProbeTaskBody(BaseModel):
-    kind: Literal["tls", "ssh", "ipsec", "dns"]
+    kind: Literal["tls", "ssh", "ipsec", "dns", "host_discovery"]
     target_ids: list[uuid.UUID] = Field(min_length=1, max_length=256)
     ports: list[StrictInt] | None = Field(default=None, max_length=64)
     timeout_seconds: StrictInt = Field(default=5, ge=1, le=30)
@@ -148,11 +148,17 @@ def _validate_result_page(
 
 
 def _validate_probe_task_workload(
-    kind: str, target_count: int, port_count: int
+    kind: str, target_count: int, port_count: int, policy: dict | None = None
 ) -> None:
     """Reject tasks that would exceed the selected probe engine's bounded work budget."""
     max_target_port_pairs = 128 if kind == "ipsec" else 32
     if kind == "dns":
+        return
+    if kind == "host_discovery":
+        settings = (policy or {}).get("host_discovery", {})
+        maximum = settings.get("max_targets", 64)
+        if target_count > maximum:
+            raise HTTPException(422, "Host discovery exceeds its target limit")
         return
     if target_count * port_count > max_target_port_pairs:
         raise HTTPException(422, "Task exceeds the probe engine work limit")
@@ -322,6 +328,7 @@ def probe_health(
         "ssh",
         "ipsec",
         "dns",
+        "host_discovery",
     }:
         raise HTTPException(502, "Probe returned invalid capabilities")
     probe.capabilities = capabilities
@@ -388,7 +395,10 @@ def dispatch_task(
     except TaskValidationError as error:
         raise HTTPException(422, str(error)) from None
     _validate_probe_task_workload(
-        body.kind, len(payload["targets"]), len(payload["ports"])
+        body.kind,
+        len(payload["targets"]),
+        len(payload["ports"]),
+        payload["policy"],
     )
     task = RemoteProbeTask(
         id=task_id,

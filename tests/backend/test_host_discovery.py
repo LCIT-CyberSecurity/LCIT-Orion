@@ -3,7 +3,6 @@ from __future__ import annotations
 import subprocess
 
 import pytest
-
 from orion_app.services import host_discovery
 from orion_app.services.planner import PlanError, validate_host_discovery_profile
 
@@ -55,3 +54,36 @@ def test_remote_probe_mode_reports_not_tested_instead_of_local_scan(monkeypatch)
     assert rows[0]["status"] == "not_tested"
     assert rows[0]["source"] == "remote probe"
     assert metadata["targets_tested"] == 0
+
+
+def test_pinned_remote_discovery_uses_the_probe_address_and_never_resolves_again(monkeypatch):
+    calls = []
+
+    def icmp(target, address, timeout, *, source):
+        calls.append((target, address, timeout, source))
+        return {"target": target, "address": address, "protocol": "icmpv4", "method": "ICMP echo",
+                "source": source, "observed_at": "2026-12-02T00:00:00+00:00", "status": "response",
+                "rtt_ms": 1.25, "packet_loss_percent": 0.0, "icmp_type": None, "icmp_code": None,
+                "mac_address": None}
+
+    monkeypatch.setattr(host_discovery, "_icmp", icmp)
+    rows, metadata = host_discovery.discover_pinned(
+        [("service.example", ("192.0.2.10",))],
+        {"enabled": True, "icmp_v4": True, "max_targets": 1},
+    )
+
+    assert calls == [("service.example", "192.0.2.10", 2, "remote probe")]
+    assert rows[0]["rtt_ms"] == 1.25
+    assert rows[0]["status"] == "response"
+    assert metadata["l2_enabled"] is False
+
+
+def test_pinned_remote_discovery_keeps_l2_disabled_by_default(monkeypatch):
+    monkeypatch.setattr(host_discovery, "_link_observation", lambda *_args, **_kwargs: pytest.fail("raw link probe ran"))
+    rows, _metadata = host_discovery.discover_pinned(
+        [("192.0.2.10", ("192.0.2.10",))],
+        {"enabled": True, "arp": True, "max_targets": 1},
+    )
+
+    assert rows[0]["status"] == "not_tested"
+    assert "disabled" in rows[0]["limitation"]

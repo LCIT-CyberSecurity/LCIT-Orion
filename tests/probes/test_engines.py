@@ -302,3 +302,33 @@ def test_probe_agent_selects_local_engines_and_rejects_unavailable_capabilities(
             raise AssertionError("unavailable scan engine was accepted")
     finally:
         agent.close()
+
+
+def test_host_discovery_engine_forwards_only_pinned_targets_and_bounded_settings(monkeypatch):
+    calls = []
+
+    def discover_pinned(targets, settings, *, cancel, allow_l2):
+        calls.append((targets, settings, cancel.is_set(), allow_l2))
+        return ([{"target": targets[0][0], "address": targets[0][1][0], "protocol": "icmpv4",
+                  "method": "ICMP echo", "status": "response", "rtt_ms": 1.5}],
+                {"enabled": True})
+
+    monkeypatch.setattr("orion_app.services.host_discovery.discover_pinned", discover_pinned)
+    task = {
+        "kind": "host_discovery",
+        "targets": ["service.example"],
+        "resolved_targets": {"service.example": ("192.0.2.10",)},
+        "policy": {"host_discovery": {"enabled": True, "icmp_v4": True}},
+    }
+
+    result = ProbeEngineExecutor()(task, threading.Event())
+
+    assert calls[0][0] == [("service.example", ("192.0.2.10",))]
+    assert calls[0][1]["icmp_v4"] is True
+    assert calls[0][3] is False
+    assert result["observations"][0]["address"] == "192.0.2.10"
+
+
+def test_host_discovery_capability_tracks_installed_ping(monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/ping" if name == "ping" else None)
+    assert "host_discovery" in ProbeEngineExecutor.available_capabilities()

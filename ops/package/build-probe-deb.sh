@@ -35,6 +35,8 @@ install -m 0644 "$repo_root/backend/src/orion_app/services/ssh_audit.py" \
     "$package_root/usr/lib/orion-probe/orion_app/services/ssh_audit.py"
 install -m 0644 "$repo_root/backend/src/orion_app/services/ipsec.py" \
     "$package_root/usr/lib/orion-probe/orion_app/services/ipsec.py"
+install -m 0644 "$repo_root/backend/src/orion_app/services/host_discovery.py" \
+    "$package_root/usr/lib/orion-probe/orion_app/services/host_discovery.py"
 find "$package_root/usr/lib/orion-probe" -type d -name __pycache__ -prune -exec rm -rf {} +
 find "$package_root/usr/lib/orion-probe" -type d -exec chmod 0755 {} +
 find "$package_root/usr/lib/orion-probe" -type f -exec chmod 0644 {} +

@@ -8,5 +8,6 @@
   "token_hash": "",
   "pairing_code_hash": "REPLACE_WITH_64_LOWERCASE_HEX_CHARACTERS",
   "pairing_expires_at": 1795800000,
-  "workers": 2
+  "workers": 2,
+  "allow_l2_discovery": false
 }

@@ -28,6 +28,9 @@ def _tls_findings_by_endpoint(findings: dict[Any, Any]) -> dict[str, Any]:
 class ProbeEngineExecutor:
     """Execute only installed Orion engines against the probe's pinned addresses."""
 
+    def __init__(self, *, allow_l2_discovery: bool = False) -> None:
+        self.allow_l2_discovery = allow_l2_discovery
+
     def __call__(self, task: dict[str, Any], cancel: threading.Event) -> dict[str, Any]:
         kind = task["kind"]
         if kind == "tls":
@@ -36,6 +39,8 @@ class ProbeEngineExecutor:
             return self._ssh(task, cancel)
         if kind == "ipsec":
             return self._ipsec(task, cancel)
+        if kind == "host_discovery":
+            return self._host_discovery(task, cancel)
         raise ValueError(
             "this probe installation does not support the requested engine"
         )
@@ -49,7 +54,30 @@ class ProbeEngineExecutor:
             capabilities.append("ssh")
         if shutil.which("ike-scan"):
             capabilities.append("ipsec")
+        if shutil.which("ping"):
+            capabilities.append("host_discovery")
         return capabilities
+
+    def _host_discovery(
+        self, task: dict[str, Any], cancel: threading.Event
+    ) -> dict[str, Any]:
+        from orion_app.services.host_discovery import discover_pinned
+
+        settings = task["policy"]["host_discovery"]
+        destinations = [
+            (name, task["resolved_targets"][name]) for name in task["targets"]
+        ]
+        observations, metadata = discover_pinned(
+            destinations,
+            settings,
+            cancel=cancel,
+            allow_l2=self.allow_l2_discovery,
+        )
+        return {
+            "observations": observations,
+            "metadata": metadata,
+            "cancelled": cancel.is_set(),
+        }
 
     def _tls(self, task: dict[str, Any], cancel: threading.Event) -> dict[str, Any]:
         import nmap

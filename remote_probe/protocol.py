@@ -12,7 +12,7 @@ from typing import Any
 HOSTNAME = re.compile(
     r"^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*\.?$"
 )
-ALLOWED_KINDS = {"tls", "ssh", "ipsec", "dns"}
+ALLOWED_KINDS = {"tls", "ssh", "ipsec", "dns", "host_discovery"}
 MAX_TARGETS = 256
 MAX_PORTS = 64
 MAX_TIMEOUT_SECONDS = 30
@@ -64,7 +64,13 @@ def validate_task(task: Any) -> dict[str, Any]:
                     "target must be an IP address or DNS name"
                 ) from None
             normalized_targets.append(target.rstrip(".").lower())
-    default_ports = {"tls": [443], "ssh": [22], "ipsec": [500, 4500], "dns": []}
+    default_ports = {
+        "tls": [443],
+        "ssh": [22],
+        "ipsec": [500, 4500],
+        "dns": [],
+        "host_discovery": [],
+    }
     ports = task.get("ports", default_ports[kind])
     if not isinstance(ports, list) or len(ports) > MAX_PORTS:
         raise TaskValidationError(f"ports must contain at most {MAX_PORTS} entries")
@@ -77,6 +83,8 @@ def validate_task(task: Any) -> dict[str, Any]:
         raise TaskValidationError("IPsec tasks support only UDP ports 500 and 4500")
     if kind == "dns" and normalized_ports:
         raise TaskValidationError("DNS tasks do not accept port overrides")
+    if kind == "host_discovery" and normalized_ports:
+        raise TaskValidationError("host discovery tasks do not accept port overrides")
     timeout = _bounded_int(
         task.get("timeout_seconds", 5),
         minimum=1,
@@ -90,6 +98,47 @@ def validate_task(task: Any) -> dict[str, Any]:
     policy = task.get("policy", {})
     if not isinstance(policy, dict) or len(str(policy).encode("utf-8")) > 32 * 1024:
         raise TaskValidationError("policy must be a bounded object")
+    if kind == "host_discovery":
+        settings = policy.get("host_discovery")
+        setting_keys = {
+            "enabled",
+            "icmp_v4",
+            "icmp_v6",
+            "arp",
+            "ndp",
+            "max_targets",
+            "timeout_seconds",
+            "max_parallelism",
+            "max_duration_seconds",
+        }
+        if set(policy) != {"host_discovery"} or not isinstance(settings, dict) or set(settings) - setting_keys:
+            raise TaskValidationError("host discovery policy has an unsupported shape")
+        for key in ("enabled", "icmp_v4", "icmp_v6", "arp", "ndp"):
+            if not isinstance(settings.get(key, False), bool):
+                raise TaskValidationError(f"host_discovery.{key} must be a boolean")
+        if settings.get("enabled") is not True or not any(
+            settings.get(key, False) for key in ("icmp_v4", "icmp_v6", "arp", "ndp")
+        ):
+            raise TaskValidationError("host discovery requires an enabled method")
+        bounds = {
+            "max_targets": (1, 256, 64),
+            "timeout_seconds": (1, 5, 2),
+            "max_parallelism": (1, 8, 4),
+            "max_duration_seconds": (5, 120, 30),
+        }
+        normalized_settings = {key: settings.get(key, default) for key, (_, _, default) in bounds.items()}
+        for key, (minimum, maximum, _) in bounds.items():
+            value = normalized_settings[key]
+            if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+                raise TaskValidationError(f"host_discovery.{key} must be between {minimum} and {maximum}")
+        if len(targets) > normalized_settings["max_targets"]:
+            raise TaskValidationError("host discovery exceeds its target limit")
+        policy = {
+            "host_discovery": {
+                **{key: settings.get(key, False) for key in ("enabled", "icmp_v4", "icmp_v6", "arp", "ndp")},
+                **normalized_settings,
+            }
+        }
     scope_networks = task.get("scope_networks", [])
     if not isinstance(scope_networks, list) or len(scope_networks) > 64:
         raise TaskValidationError("scope_networks must contain at most 64 CIDRs")

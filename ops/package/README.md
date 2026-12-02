@@ -1,10 +1,12 @@
 # Build the native Orion probe package
 
 The `build-probe-deb.sh` script creates an architecture-independent `.deb`
-containing the probe, existing Orion TLS/SSH/IPsec engines, systemd unit and
-maintainer scripts. Engine executables and Python runtime dependencies are
-installed as Debian packages. It does not configure a target scope, certificate,
-token or pairing secret.
+containing the probe, existing Orion TLS/SSH/IPsec engines, bounded ICMP host
+discovery, systemd unit and maintainer scripts. Engine executables and Python
+runtime dependencies are installed as Debian packages. It does not configure a
+target scope, certificate, token or pairing secret. ARP/NDP tooling and
+`CAP_NET_RAW` remain an explicit per-probe opt-in; see
+[`docs/remote-probe-native.md`](../../docs/remote-probe-native.md#capacités-et-limites-du-prototype).
 
 Build in a disposable directory:
 

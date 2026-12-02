@@ -38,11 +38,13 @@ def _run(args: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
                           start_new_session=True)
 
 
-def _icmp(target_name: str, address: str, timeout: int) -> dict[str, Any]:
+def _icmp(
+    target_name: str, address: str, timeout: int, *, source: str = SOURCE
+) -> dict[str, Any]:
     version = ipaddress.ip_address(address).version
     cmd = shutil.which("ping")
     base = {"target": target_name, "address": address, "protocol": f"icmpv{version}", "method": "ICMP echo",
-            "source": SOURCE, "observed_at": datetime.now(UTC).isoformat(), "rtt_ms": None,
+            "source": source, "observed_at": datetime.now(UTC).isoformat(), "rtt_ms": None,
             "packet_loss_percent": None, "icmp_type": None, "icmp_code": None, "mac_address": None}
     if not cmd:
         return {**base, "status": "not_tested", "limitation": "ping utility is unavailable"}
@@ -83,10 +85,17 @@ def _local_link(address: str, timeout: int) -> tuple[str | None, str | None]:
     return match.group(1), None
 
 
-def _link_observation(target: str, address: str, kind: str, timeout: int) -> dict[str, Any]:
+def _link_observation(
+    target: str,
+    address: str,
+    kind: str,
+    timeout: int,
+    *,
+    source: str = SOURCE,
+) -> dict[str, Any]:
     protocol = "arp" if kind == "arp" else "ndp"
     base = {"target": target, "address": address, "protocol": protocol, "method": protocol.upper(),
-            "source": SOURCE, "observed_at": datetime.now(UTC).isoformat(), "rtt_ms": None,
+            "source": source, "observed_at": datetime.now(UTC).isoformat(), "rtt_ms": None,
             "packet_loss_percent": None, "icmp_type": None, "icmp_code": None, "mac_address": None}
     try:
         interface, reason = _local_link(address, timeout)
@@ -200,6 +209,160 @@ def discover(passes: list[dict[str, Any]], settings: dict[str, Any], *, cancel=N
                             "limitation": "target address resolution failed"})
     return results, {"enabled": True, "targets_tested": len(targets), "skipped_targets": skipped + len(unresolved),
                      "methods": methods, "max_duration_seconds": max_duration, "source": SOURCE}
+
+
+def discover_pinned(
+    targets: list[tuple[str, list[str] | tuple[str, ...]]],
+    settings: dict[str, Any],
+    *,
+    cancel=None,
+    allow_l2: bool = False,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Probe already-resolved destinations without resolving a name a second time.
+
+    Remote probes call this only after task validation has checked every resolved address
+    against the probe's local CIDR allowlist. Link-layer methods are separately gated so
+    a default probe never needs raw-socket privileges.
+    """
+    if not settings.get("enabled"):
+        return [], {"enabled": False}
+    maximum = settings.get("max_targets", 64)
+    timeout = settings.get("timeout_seconds", 2)
+    max_duration = settings.get("max_duration_seconds", 30)
+    parallelism = settings.get("max_parallelism", 4)
+    if (
+        isinstance(maximum, bool)
+        or not isinstance(maximum, int)
+        or not 1 <= maximum <= 256
+        or isinstance(timeout, bool)
+        or not isinstance(timeout, int)
+        or not 1 <= timeout <= 5
+        or isinstance(max_duration, bool)
+        or not isinstance(max_duration, int)
+        or not 5 <= max_duration <= 120
+        or isinstance(parallelism, bool)
+        or not isinstance(parallelism, int)
+        or not 1 <= parallelism <= 8
+    ):
+        raise ValueError("host discovery settings are outside their bounds")
+    methods = [
+        key
+        for key in ("icmp_v4", "icmp_v6", "arp", "ndp")
+        if settings.get(key) is True
+    ]
+    if not methods or len(targets) > maximum:
+        raise ValueError("host discovery task exceeds its validated target scope")
+
+    pinned: list[tuple[str, str]] = []
+    for target, addresses in targets:
+        if not isinstance(target, str) or not isinstance(addresses, (list, tuple)) or not addresses:
+            raise ValueError("host discovery task has invalid pinned targets")
+        for address in addresses:
+            try:
+                normalized = str(ipaddress.ip_address(address))
+            except (TypeError, ValueError):
+                raise ValueError("host discovery task has an invalid pinned address") from None
+            pinned.append((target, normalized))
+    if len(pinned) * len(methods) > 1024:
+        raise ValueError("host discovery task exceeds the probe work limit")
+
+    deadline = time.monotonic() + max_duration
+
+    def scan_target(target: str, address: str) -> list[dict[str, Any]]:
+        version = ipaddress.ip_address(address).version
+        observations = []
+        for method in methods:
+            if cancel is not None and cancel.is_set():
+                break
+            base = {
+                "target": target,
+                "address": address,
+                "protocol": method,
+                "method": method,
+                "source": "remote probe",
+                "observed_at": datetime.now(UTC).isoformat(),
+                "rtt_ms": None,
+                "packet_loss_percent": None,
+                "icmp_type": None,
+                "icmp_code": None,
+                "mac_address": None,
+            }
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                observations.append({
+                    **base,
+                    "status": "not_tested",
+                    "limitation": "overall host discovery duration budget reached",
+                })
+            elif method == "icmp_v4" and version == 4 or method == "icmp_v6" and version == 6:
+                observations.append(
+                    _icmp(target, address, max(1, min(timeout, int(remaining))), source="remote probe")
+                )
+            elif method in {"arp", "ndp"} and (
+                (method == "arp" and version == 4) or (method == "ndp" and version == 6)
+            ):
+                if not allow_l2:
+                    observations.append({
+                        **base,
+                        "status": "not_tested",
+                        "limitation": "link-layer discovery is disabled for this probe",
+                    })
+                else:
+                    observations.append(
+                        _link_observation(
+                            target,
+                            address,
+                            method,
+                            max(1, min(timeout, int(remaining))),
+                            source="remote probe",
+                        )
+                    )
+            else:
+                observations.append({
+                    **base,
+                    "status": "not_tested",
+                    "limitation": "method does not apply to this address family",
+                })
+        return observations
+
+    results: list[dict[str, Any]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=parallelism) as pool:
+        futures = [pool.submit(scan_target, target, address) for target, address in pinned]
+        done, pending = concurrent.futures.wait(futures, timeout=max_duration + 1)
+        if cancel is not None and cancel.is_set():
+            for item in pending:
+                item.cancel()
+        for future in done:
+            try:
+                results.extend(future.result())
+            except (OSError, subprocess.SubprocessError, concurrent.futures.TimeoutError):
+                continue
+        if pending and not (cancel is not None and cancel.is_set()):
+            for target, address in (pinned[index] for index, future in enumerate(futures) if future in pending):
+                for method in methods:
+                    results.append({
+                        "target": target,
+                        "address": address,
+                        "protocol": method,
+                        "method": method,
+                        "source": "remote probe",
+                        "status": "not_tested",
+                        "observed_at": datetime.now(UTC).isoformat(),
+                        "rtt_ms": None,
+                        "packet_loss_percent": None,
+                        "icmp_type": None,
+                        "icmp_code": None,
+                        "mac_address": None,
+                        "limitation": "overall host discovery duration budget reached",
+                    })
+    return results, {
+        "enabled": True,
+        "targets_tested": len(pinned),
+        "methods": methods,
+        "max_duration_seconds": max_duration,
+        "source": "remote probe",
+        "l2_enabled": allow_l2,
+    }
 
 
 def write_report(observations: list[dict[str, Any]], export_dir: Path, run_id: str, formats: list[str]) -> list[str]:

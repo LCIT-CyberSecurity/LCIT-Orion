@@ -64,6 +64,44 @@ def test_scope_checks_every_dns_answer_and_returns_pinned_addresses():
         )
 
 
+def test_host_discovery_task_requires_methods_has_no_ports_and_is_bounded():
+    raw = {
+        "task_id": str(uuid.uuid4()),
+        "kind": "host_discovery",
+        "targets": ["192.0.2.10"],
+        "scope_networks": ["192.0.2.0/24"],
+        "policy": {
+            "host_discovery": {
+                "enabled": True,
+                "icmp_v4": True,
+                "max_targets": 8,
+                "timeout_seconds": 2,
+                "max_parallelism": 2,
+                "max_duration_seconds": 15,
+            }
+        },
+    }
+    task = validate_task(raw)
+    assert task["ports"] == []
+    assert task["policy"]["host_discovery"]["max_targets"] == 8
+
+    with pytest.raises(TaskValidationError, match="requires an enabled method"):
+        validate_task({
+            **raw,
+            "task_id": str(uuid.uuid4()),
+            "policy": {"host_discovery": {"enabled": True}},
+        })
+    with pytest.raises(TaskValidationError, match="port overrides"):
+        validate_task({**raw, "task_id": str(uuid.uuid4()), "ports": [443]})
+    with pytest.raises(TaskValidationError, match="target limit"):
+        validate_task({
+            **raw,
+            "task_id": str(uuid.uuid4()),
+            "targets": ["192.0.2.10", "192.0.2.11"],
+            "policy": {"host_discovery": {"enabled": True, "icmp_v4": True, "max_targets": 1}},
+        })
+
+
 def test_scope_requires_explicit_cidr_and_stops_dns_failures():
     with pytest.raises(TaskValidationError, match="no assigned"):
         resolve_targets_in_scope(["192.0.2.10"], [])

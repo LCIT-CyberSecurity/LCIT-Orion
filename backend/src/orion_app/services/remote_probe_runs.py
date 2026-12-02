@@ -1,6 +1,9 @@
 """Run bounded probe observations for a scan run without falling back to central scanning."""
 from __future__ import annotations
 
+import ipaddress
+import math
+import re
 import ssl
 import time
 import uuid
@@ -25,6 +28,15 @@ from remote_probe.client import ProbeClient, ProbeConnectionError
 from remote_probe.protocol import TaskValidationError, validate_task
 
 TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
+HOST_METHOD_PROTOCOL = {
+    "icmp_v4": "icmpv4",
+    "icmp_v6": "icmpv6",
+    "arp": "arp",
+    "ndp": "ndp",
+}
+HOST_PROTOCOL_METHOD = {protocol: method for method, protocol in HOST_METHOD_PROTOCOL.items()}
+HOST_STATUSES = {"response", "icmp_error", "no_response", "not_tested", "error"}
+MAC_ADDRESS = re.compile(r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$")
 
 
 def _probe_task_for_probe(
@@ -83,7 +95,7 @@ def _persist_events(db, probe: RemoteProbe, client: ProbeClient) -> int:
         expected = probe.acknowledged_cursor
         for event in events:
             if not isinstance(event, dict) or not isinstance(event.get("payload"), dict):
-                raise ValueError("probe returned an invalid result event")
+                raise TypeError("probe returned an invalid result event")
             cursor, event_id = event.get("cursor"), event.get("event_id")
             if isinstance(cursor, bool) or not isinstance(cursor, int) or cursor != expected + 1:
                 raise ValueError("probe returned a result cursor gap")
@@ -130,13 +142,151 @@ def _persist_events(db, probe: RemoteProbe, client: ProbeClient) -> int:
         db.commit()
 
 
-def _task_payload(task_id: uuid.UUID, kind: str, targets: list[str], ports: list[int], zone: NetworkZone) -> dict:
+def _task_payload(
+    task_id: uuid.UUID,
+    kind: str,
+    targets: list[str],
+    ports: list[int],
+    zone: NetworkZone,
+    *,
+    policy: dict | None = None,
+) -> dict:
     payload = {"task_id": str(task_id), "kind": kind, "targets": targets, "ports": ports,
-               "timeout_seconds": 10, "workers": 4, "scope_networks": [zone.cidr]}
+               "timeout_seconds": 10, "workers": 4, "scope_networks": [zone.cidr],
+               "policy": policy or {}}
     try:
         return validate_task(payload)
     except TaskValidationError as error:
         raise ValueError(str(error)) from error
+
+
+def _not_tested_host_observations(
+    targets: list[str], settings: dict, reason: str
+) -> list[dict]:
+    rows = []
+    methods = [key for key, protocol in HOST_METHOD_PROTOCOL.items() if settings.get(key)]
+    observed_at = datetime.now(UTC).isoformat()
+    for target in targets:
+        for method in methods:
+            rows.append({
+                "target": target,
+                "address": None,
+                "protocol": HOST_METHOD_PROTOCOL[method],
+                "method": method,
+                "status": "not_tested",
+                "source": "remote probe",
+                "observed_at": observed_at,
+                "rtt_ms": None,
+                "packet_loss_percent": None,
+                "icmp_type": None,
+                "icmp_code": None,
+                "mac_address": None,
+                "limitation": reason,
+            })
+    return rows
+
+
+def _host_discovery_observations(
+    task: RemoteProbeTask,
+    probe: RemoteProbe,
+    zone: NetworkZone | None,
+    events: list[RemoteProbeEvent],
+) -> list[dict]:
+    """Validate remote host evidence against the exact task, method and zone scope."""
+    settings = ((task.request_payload.get("policy") or {}).get("host_discovery") or {})
+    targets = task.request_payload.get("targets", [])
+    allowed = {
+        HOST_METHOD_PROTOCOL[method]
+        for method in HOST_METHOD_PROTOCOL
+        if settings.get(method) is True
+    }
+    networks = []
+    for value in task.request_payload.get("scope_networks", []):
+        try:
+            networks.append(ipaddress.ip_network(value, strict=False))
+        except ValueError:
+            continue
+    result_rows = []
+    seen = set()
+    for event in events:
+        payload = event.payload if isinstance(event.payload, dict) else {}
+        result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+        observations = result.get("observations")
+        if not isinstance(observations, list) or len(observations) > 1024:
+            observations = []
+        for observation in observations:
+            if not isinstance(observation, dict):
+                continue
+            target = observation.get("target")
+            protocol = observation.get("protocol")
+            try:
+                address = str(ipaddress.ip_address(observation.get("address")))
+            except (TypeError, ValueError):
+                continue
+            if (
+                target not in targets
+                or protocol not in allowed
+                or not any(ipaddress.ip_address(address) in network for network in networks)
+            ):
+                continue
+            key = (target, address, protocol)
+            if key in seen:
+                continue
+            seen.add(key)
+            status = observation.get("status")
+            if status not in HOST_STATUSES:
+                status = "error"
+            rtt = observation.get("rtt_ms")
+            if isinstance(rtt, bool) or not isinstance(rtt, (int, float)) or not math.isfinite(rtt) or rtt < 0:
+                rtt = None
+            loss = observation.get("packet_loss_percent")
+            if isinstance(loss, bool) or not isinstance(loss, (int, float)) or not math.isfinite(loss) or not 0 <= loss <= 100:
+                loss = None
+            mac = observation.get("mac_address")
+            if not isinstance(mac, str) or not MAC_ADDRESS.fullmatch(mac.lower()):
+                mac = None
+            observed_at = observation.get("observed_at")
+            if not isinstance(observed_at, str) or not observed_at:
+                observed_at = event.received_at.isoformat()
+                status = "error"
+            result_rows.append({
+                "target": target,
+                "address": address,
+                "protocol": protocol,
+                "method": HOST_PROTOCOL_METHOD[protocol],
+                "status": status,
+                "source": "remote probe",
+                "probe_id": str(probe.id),
+                "probe_name": probe.name,
+                "zone_id": str(zone.id) if zone else None,
+                "zone_name": zone.name if zone else "Unknown zone",
+                "observed_at": observed_at,
+                "rtt_ms": rtt,
+                "packet_loss_percent": loss,
+                "icmp_type": observation.get("icmp_type") if isinstance(observation.get("icmp_type"), int) and not isinstance(observation.get("icmp_type"), bool) else None,
+                "icmp_code": observation.get("icmp_code") if isinstance(observation.get("icmp_code"), int) and not isinstance(observation.get("icmp_code"), bool) else None,
+                "mac_address": mac.lower() if mac else None,
+                "limitation": str(observation.get("limitation", ""))[:240],
+            })
+    reason = "probe returned no valid observation for this method"
+    fallback_status = "error"
+    if task.status in {"cancelled", "interrupted"}:
+        reason = "probe task was cancelled or interrupted before an observation was collected"
+        fallback_status = "not_tested"
+    elif task.status != "completed":
+        reason = "probe task failed before an observation was collected"
+    missing_rows = []
+    observed_methods = {(target, protocol) for target, _address, protocol in seen}
+    for row in _not_tested_host_observations(targets, settings, reason):
+        if (row["target"], row["protocol"]) in observed_methods:
+            continue
+        row["status"] = fallback_status
+        row["probe_id"] = str(probe.id)
+        row["probe_name"] = probe.name
+        row["zone_id"] = str(zone.id) if zone else None
+        row["zone_name"] = zone.name if zone else "Unknown zone"
+        missing_rows.append(row)
+    return [*result_rows, *missing_rows]
 
 
 def run_remote_probe(settings, session_factory, run_id: uuid.UUID) -> None:
@@ -145,6 +295,8 @@ def run_remote_probe(settings, session_factory, run_id: uuid.UUID) -> None:
     clients: dict[uuid.UUID, ProbeClient] = {}
     failed = []
     cancelled = False
+    host_task_rows = []
+    host_observations = []
     try:
         with session_factory() as db:
             run = db.get(ScanRun, run_id)
@@ -156,6 +308,17 @@ def run_remote_probe(settings, session_factory, run_id: uuid.UUID) -> None:
             if len(probes) != len(probe_ids) or any(probe.status != "active" for probe in probes):
                 raise ValueError("a selected probe is missing, revoked, or inactive")
             controls = snapshot.get("enabled_controls") or [snapshot.get("control_type", "tls")]
+            host_settings = snapshot.get("host_discovery") or {}
+            if host_settings.get("enabled"):
+                from orion_app.services.planner import (
+                    PlanError,
+                    validate_host_discovery_profile,
+                )
+
+                try:
+                    validate_host_discovery_profile(host_settings)
+                except PlanError as error:
+                    raise ValueError(str(error)) from error
             definition_id = uuid.UUID(snapshot["definition"]["id"])
             from orion_app.models import ScanDefinition
             from orion_app.services.planner import resolve_targets
@@ -168,6 +331,7 @@ def run_remote_probe(settings, session_factory, run_id: uuid.UUID) -> None:
             memberships = set(db.execute(select(NetworkZoneTarget.zone_id, NetworkZoneTarget.target_id)
                                          .where(NetworkZoneTarget.target_id.in_([target.id for target in target_rows]))).all())
             task_rows = []
+            remaining_host_targets = host_settings.get("max_targets", 64)
             for probe in probes:
                 zone = db.get(NetworkZone, probe.network_zone_id)
                 if not zone or not zone.cidr:
@@ -195,6 +359,63 @@ def run_remote_probe(settings, session_factory, run_id: uuid.UUID) -> None:
                                                request_payload=payload, status="queued", created_by=run.initiated_by)
                         db.add(task)
                         task_rows.append((probe, task, payload))
+                if host_settings.get("enabled"):
+                    all_host_targets = sorted({
+                        value
+                        for scan_pass in snapshot.get("passes", [])
+                        for value in scan_pass.get("targets", [])
+                        if value in assigned
+                    })
+                    host_targets = all_host_targets[:remaining_host_targets]
+                    skipped_for_budget = all_host_targets[remaining_host_targets:]
+                    remaining_host_targets = max(
+                        0, remaining_host_targets - len(host_targets)
+                    )
+                    host_observations.extend(_not_tested_host_observations(
+                        skipped_for_budget,
+                        host_settings,
+                        "host discovery target budget reached",
+                    ))
+                    probe_host_targets = []
+                    for target_value in host_targets:
+                        if by_value[target_value].kind == "cidr":
+                            host_observations.extend(_not_tested_host_observations(
+                                [target_value], host_settings,
+                                "remote host discovery requires explicitly assigned IP or FQDN targets",
+                            ))
+                        else:
+                            probe_host_targets.append(target_value)
+                    if not probe_host_targets:
+                        continue
+                    if "host_discovery" not in set(probe.capabilities or []):
+                        host_observations.extend(_not_tested_host_observations(
+                            probe_host_targets,
+                            host_settings,
+                            "selected probe does not advertise host discovery",
+                        ))
+                        continue
+                    policy = {"host_discovery": host_settings}
+                    task_id = uuid.uuid4()
+                    payload = _task_payload(
+                        task_id,
+                        "host_discovery",
+                        probe_host_targets,
+                        [],
+                        zone,
+                        policy=policy,
+                    )
+                    task = RemoteProbeTask(
+                        id=task_id,
+                        probe_id=probe.id,
+                        run_id=run.id,
+                        kind="host_discovery",
+                        request_payload=payload,
+                        status="queued",
+                        created_by=run.initiated_by,
+                    )
+                    db.add(task)
+                    task_rows.append((probe, task, payload))
+                    host_task_rows.append((probe, task))
             if not task_rows:
                 raise ValueError("no selected probe owns a target assigned to its zone")
             db.commit()
@@ -264,12 +485,28 @@ def run_remote_probe(settings, session_factory, run_id: uuid.UUID) -> None:
                     current_probe = db.get(RemoteProbe, probe.id)
                     _persist_events(db, current_probe, clients[probe.id])
 
+        if host_task_rows:
+            with session_factory() as db:
+                for probe, task_ref in host_task_rows:
+                    task = db.get(RemoteProbeTask, task_ref.id)
+                    current_probe = db.get(RemoteProbe, probe.id)
+                    zone = db.get(NetworkZone, current_probe.network_zone_id) if current_probe else None
+                    events = db.execute(
+                        select(RemoteProbeEvent)
+                        .where(RemoteProbeEvent.task_id == task.id)
+                        .order_by(RemoteProbeEvent.cursor)
+                    ).scalars().all()
+                    host_observations.extend(
+                        _host_discovery_observations(task, current_probe, zone, events)
+                    )
+
         with session_factory() as db:
             run = db.get(ScanRun, run_id)
             run.status = "cancelled" if cancelled else "partial"
             run.finished_at = datetime.now(UTC)
             run.duration_seconds = round(time.monotonic() - started, 2)
             run.error = "; ".join(failed)
+            run.host_discovery_observations = host_observations or None
             run.progress = {"hosts_total": len(task_rows), "hosts_done": len(task_rows) - len(pending),
                             "phase": "remote_probe", "events": [{"event": "finished", "status": run.status,
                                                                       "at": run.finished_at.isoformat()}]}
@@ -279,7 +516,7 @@ def run_remote_probe(settings, session_factory, run_id: uuid.UUID) -> None:
             db.commit()
             notify_run_finished(db, run)
             db.commit()
-    except (ProbeConnectionError, ValueError, OSError) as error:
+    except (ProbeConnectionError, ValueError, TypeError, OSError) as error:
         with session_factory() as db:
             run = db.get(ScanRun, run_id)
             if run and run.status == "running":
