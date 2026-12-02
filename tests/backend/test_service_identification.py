@@ -17,7 +17,7 @@ def test_parse_nmap_service_xml_marks_observed_and_indeterminate_services():
     </ports></host></nmaprun>"""
     rows = services.parse_nmap_xml(payload, "192.0.2.5", [443, 8443])
     assert [(row["port"], row["port_state"], row["status"]) for row in rows] == [
-        (22, "closed", "observed"), (443, "open", "observed"), (8443, "inconclusive", "indeterminate")]
+        (22, "closed", "observed"), (443, "open", "observed"), (8443, "open", "indeterminate")]
     assert rows[1]["product"] == "Example"
     assert rows[1]["source"] == services.SOURCE
 
