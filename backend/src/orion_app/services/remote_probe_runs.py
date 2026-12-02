@@ -1,10 +1,13 @@
 """Run bounded probe observations for a scan run without falling back to central scanning."""
 from __future__ import annotations
 
+import hashlib
+import re
 import ssl
 import time
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 
 from cryptography.fernet import InvalidToken
 from sqlalchemy import select
@@ -20,11 +23,78 @@ from orion_app.models import (
 )
 from orion_app.services import audit, greenbone
 from orion_app.services.logs import scrub_text
+from orion_app.services.multiprotocol_report import finalize_multiprotocol_reports
 from orion_app.services.notifications import notify_run_finished
 from remote_probe.client import ProbeClient, ProbeConnectionError
 from remote_probe.protocol import TaskValidationError, validate_task
 
 TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
+
+
+def _remote_exposure_report_rows(db, run_id: uuid.UUID) -> list[dict]:
+    """Build report rows from stored task evidence, constrained to each task's request."""
+    tasks = db.execute(select(RemoteProbeTask).where(RemoteProbeTask.run_id == run_id)
+                       .order_by(RemoteProbeTask.created_at, RemoteProbeTask.id)).scalars().all()
+    rows = []
+    for task in tasks:
+        request = task.request_payload if isinstance(task.request_payload, dict) else {}
+        targets = request.get("targets") if isinstance(request.get("targets"), list) else []
+        ports = request.get("ports") if isinstance(request.get("ports"), list) else []
+        probe = db.get(RemoteProbe, task.probe_id)
+        zone = db.get(NetworkZone, probe.network_zone_id) if probe else None
+        probe_name = scrub_text(probe.name if probe else "Unknown probe")[:120]
+        zone_name = scrub_text(zone.name if zone else "Unknown zone")[:120]
+        events = db.execute(select(RemoteProbeEvent).where(RemoteProbeEvent.task_id == task.id)
+                            .order_by(RemoteProbeEvent.cursor)).scalars().all()
+        seen = set()
+        for event in events:
+            payload = event.payload if isinstance(event.payload, dict) else {}
+            result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+            observations = result.get("observations") if isinstance(result.get("observations"), list) else []
+            for observation in observations:
+                if not isinstance(observation, dict):
+                    continue
+                target, port = observation.get("target"), observation.get("port")
+                if (not isinstance(target, str) or target not in targets
+                        or (port is not None and (isinstance(port, bool) or not isinstance(port, int) or port not in ports))):
+                    continue
+                protocol = observation.get("protocol", task.kind)
+                state = observation.get("status", "unknown")
+                if not isinstance(protocol, str) or not re.fullmatch(r"[a-z0-9_-]{1,32}", protocol):
+                    protocol = task.kind
+                if not isinstance(state, str) or not re.fullmatch(r"[a-zA-Z0-9_.| -]{1,64}", state):
+                    state = "unknown"
+                key = (target, protocol, port)
+                if key in seen:
+                    continue
+                seen.add(key)
+                observed_at = observation.get("observed_at")
+                if not isinstance(observed_at, str) or len(observed_at) > 64:
+                    observed_at = event.received_at.isoformat() if event.received_at else ""
+                limitation = observation.get("limitation", "")
+                if not isinstance(limitation, str):
+                    limitation = ""
+                rows.append({"target": target, "engine": task.kind.upper(), "protocol": protocol,
+                             "port": port, "probe": probe_name, "zone": zone_name,
+                             "state": state, "observed_at": observed_at,
+                             "limitation": scrub_text(limitation)[:300]})
+        for target in targets:
+            if not isinstance(target, str):
+                continue
+            expected_ports = ports or [None]
+            for port in expected_ports:
+                key = (target, task.kind, port)
+                if key in seen:
+                    continue
+                seen.add(key)
+                state = "error" if task.status in {"failed", "interrupted"} else (
+                    "not_tested" if task.status in {"queued", "running", "cancelled"} else "unknown")
+                limitation = scrub_text(task.error or "No per-target observation was recorded; service absence is not inferred.")[:300]
+                rows.append({"target": target, "engine": task.kind.upper(), "protocol": task.kind,
+                             "port": port, "probe": probe_name, "zone": zone_name,
+                             "state": state, "observed_at": events[-1].received_at.isoformat() if events and events[-1].received_at else "",
+                             "limitation": limitation})
+    return rows
 
 
 def _probe_task_for_probe(
@@ -273,6 +343,25 @@ def run_remote_probe(settings, session_factory, run_id: uuid.UUID) -> None:
             run.progress = {"hosts_total": len(task_rows), "hosts_done": len(task_rows) - len(pending),
                             "phase": "remote_probe", "events": [{"event": "finished", "status": run.status,
                                                                       "at": run.finished_at.isoformat()}]}
+            exposure_rows = _remote_exposure_report_rows(db, run.id)
+            report_outcome = {"status": run.status, "written_files": [],
+                              "remote_probe_observations": exposure_rows}
+            storage_root = Path(settings.storage_root).resolve()
+            generated = finalize_multiprotocol_reports(
+                snapshot, report_outcome, storage_root / "reports", str(run.id)
+            )
+            report_files = []
+            for name in generated:
+                path = Path(name).resolve()
+                if not path.is_relative_to(storage_root) or not path.is_file():
+                    raise OSError("remote probe report path is outside storage root")
+                suffix = path.suffix.lstrip(".")
+                report_format = "remote_exposure_csv" if path.name == "remote-exposure-matrix.csv" else f"remote_exposure_{suffix}"
+                report_files.append({"format": report_format,
+                                     "path": str(path.relative_to(storage_root)),
+                                     "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                                     "size": path.stat().st_size})
+            run.report_files = report_files
             audit.record(db, "scan.remote_probe_finished", actor_label="worker", resource_type="scan_run",
                          resource_id=run.id, outcome="failure" if failed or cancelled else "success",
                          detail={"task_count": len(task_rows), "failed_count": len(failed), "cancelled": cancelled})

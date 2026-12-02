@@ -21,4 +21,5 @@ La matrice est insérée dans la page de détail déjà utilisée; elle ne crée
 - Les observations hors des cibles/ports de la tâche sont ignorées par la matrice.
 - Un résultat terminal sans observation par cible/port donne `unknown`; tâche annulée/en file donne `not_tested`; échec technique donne `error`.
 - Les lignes incluent le nom de la sonde, la zone, l’engine, le protocole/port et l’heure. Les données restent propres à un scan; aucune comparaison temporelle ni identité d’équipement basée sur MAC n’est créée.
-- L’intégration aux exports multiprotocole et à la cartographie globale reste à valider avant clôture. Les vues existantes ne doivent pas changer les notes TLS/SSH/IPsec.
+- Les rapports HTML et Markdown multiprotocole reprennent la matrice. Si l’export CSV est activé, `remote-exposure-matrix.csv` expose les mêmes champs; les cellules susceptibles d’être interprétées comme formules sont neutralisées.
+- La cartographie globale et la recette Docker multi-sondes restent à valider avant clôture. Les vues existantes ne changent pas les notes TLS/SSH/IPsec.
