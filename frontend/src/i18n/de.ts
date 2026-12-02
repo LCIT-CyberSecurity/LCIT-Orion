@@ -790,6 +790,8 @@ export const de: Messages = {
   "map.provenanceHint": "Die angezeigte Topologie hat eine explizite Quelle; fehlende Verbindungen bedeuten keine Isolation.",
   "map.host": "Host-Exposition",
   "map.noScan": "Diesem Ziel ist kein TLS-Scanergebnis zugeordnet.",
+  "map.remoteObservations": "Beobachtungen entfernter Sonden",
+  "map.remoteObservationHint": "Jede Zeile bewahrt Sonde, Zone und Beobachtungszeit. Unbekannte oder stille Ergebnisse beweisen nicht, dass ein Dienst fehlt.",
   "map.profilePorts": "Profilports",
   "map.unknown": "Unbekannt",
   "map.lastScan": "Letzter Scan",
