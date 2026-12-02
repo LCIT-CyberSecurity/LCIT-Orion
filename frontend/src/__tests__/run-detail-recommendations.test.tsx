@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { I18nProvider } from "../i18n";
 import RunDetail from "../pages/RunDetail";
+import type { HostDiscoveryObservation } from "../api/types";
 
 const run = {
   id: "r1", name: "TLS audit", status: "completed", control_type: "tls", queued_at: "2026-11-24T10:00:00Z", duration_seconds: 5,
@@ -16,12 +17,16 @@ const run = {
     { finding_id: "TLS_WEAK_CIPHER", title: "Weak cipher accepted", severity: "high", status: "open", category: "TLS", evidence: "TLS 1.2 CBC suite negotiated", remediation: "Disable CBC cipher suites and allow only approved AEAD suites.", affected_endpoint_ids: [] },
     { finding_id: "TLS_UNKNOWN_REMEDIATION", title: "Unmapped observation", severity: "low", status: "open", category: "TLS", evidence: "No remediation supplied", remediation: "  ", affected_endpoint_ids: [] },
   ],
+  host_discovery_observations: [] as HostDiscoveryObservation[],
 };
 
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: { id: "u", role: "USER" }, atLeast: (role: string) => role !== "OPERATOR" && role !== "ADMIN" }) }));
 vi.mock("../api/client", async (original) => ({ ...(await original<object>()), api: vi.fn(async () => run) }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  run.host_discovery_observations = [];
+});
 
 describe("scan findings recommendations", () => {
   it("separates the colored encryption grade from the T certificate indicator and keeps header controls", async () => {
@@ -51,5 +56,24 @@ describe("scan findings recommendations", () => {
     expect(within(table!).getByText("Disable CBC cipher suites and allow only approved AEAD suites.")).toBeInTheDocument();
     expect(within(table!).getByText("No recommendation documented")).toBeInTheDocument();
     expect(within(table!).getByText("TLS 1.2 CBC suite negotiated")).toBeInTheDocument();
+  });
+
+  it("keeps remote host observations distinct and shows their probe and zone", async () => {
+    run.host_discovery_observations = [
+      { target: "node.example", address: "192.0.2.10", protocol: "icmpv4", method: "icmp_v4", status: "response", source: "remote probe", probe_id: "p1", probe_name: "Probe West", zone_name: "West", observed_at: "2026-12-02T00:00:00Z" },
+      { target: "node.example", address: "192.0.2.10", protocol: "icmpv4", method: "icmp_v4", status: "no_response", source: "remote probe", probe_id: "p2", probe_name: "Probe East", zone_name: "East", observed_at: "2026-12-02T00:00:00Z" },
+    ];
+    render(<I18nProvider initial="en"><MemoryRouter initialEntries={["/scans/r1"]}><Routes>
+      <Route path="/scans/:id" element={<RunDetail />} />
+    </Routes></MemoryRouter></I18nProvider>);
+
+    const header = await screen.findByRole("columnheader", { name: "Source" });
+    const table = header.closest("table");
+    expect(table).not.toBeNull();
+    expect(within(table!).getAllByText("node.example")).toHaveLength(2);
+    expect(within(table!).getByText("Probe West")).toBeInTheDocument();
+    expect(within(table!).getByText("West")).toBeInTheDocument();
+    expect(within(table!).getByText("Probe East")).toBeInTheDocument();
+    expect(within(table!).getByText("East")).toBeInTheDocument();
   });
 });

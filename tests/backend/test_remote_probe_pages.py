@@ -42,6 +42,24 @@ def test_probe_task_workload_rejects_over_budget(
     assert error.value.detail == "Task exceeds the probe engine work limit"
 
 
+def test_host_discovery_probe_task_uses_its_target_budget_without_ports() -> None:
+    _validate_probe_task_workload(
+        "host_discovery",
+        64,
+        0,
+        {"host_discovery": {"enabled": True, "icmp_v4": True, "max_targets": 64}},
+    )
+    with pytest.raises(HTTPException) as error:
+        _validate_probe_task_workload(
+            "host_discovery",
+            65,
+            0,
+            {"host_discovery": {"enabled": True, "icmp_v4": True, "max_targets": 64}},
+        )
+    assert error.value.status_code == 422
+    assert error.value.detail == "Host discovery exceeds its target limit"
+
+
 def test_result_page_requires_contiguous_cursors() -> None:
     events = [
         {"cursor": 8, "event_id": "event-8", "payload": {}},

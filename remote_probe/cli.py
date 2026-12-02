@@ -26,6 +26,7 @@ CONFIG_FIELDS = {
     "pairing_code_hash",
     "pairing_expires_at",
     "workers",
+    "allow_l2_discovery",
 }
 
 
@@ -103,6 +104,9 @@ def load_config(path: Path) -> dict[str, Any]:
         expiry = config.get("pairing_expires_at", 0)
         if isinstance(expiry, bool) or not isinstance(expiry, int) or expiry < 0:
             raise ValueError
+        allow_l2_discovery = config.get("allow_l2_discovery", False)
+        if not isinstance(allow_l2_discovery, bool):
+            raise TypeError
     except (KeyError, TypeError, ValueError):
         raise ValueError("probe config values are invalid") from None
 
@@ -125,6 +129,7 @@ def load_config(path: Path) -> dict[str, Any]:
         "certificate_file": certificate,
         "private_key_file": private_key,
         "workers": workers,
+        "allow_l2_discovery": allow_l2_discovery,
     }
 
 
@@ -142,6 +147,7 @@ def main() -> None:
         workers=config["workers"],
         pairing_code_hash=config.get("pairing_code_hash", ""),
         pairing_expires_at=config.get("pairing_expires_at", 0),
+        allow_l2_discovery=config.get("allow_l2_discovery", False),
     )
     server = create_https_server(
         config["listen_address"],

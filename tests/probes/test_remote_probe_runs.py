@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -18,7 +19,11 @@ from orion_app.models import (
     Target,
 )
 from orion_app.services.planner import PlanError, validate_remote_probe_selection
-from orion_app.services.remote_probe_runs import _ports, _task_payload
+from orion_app.services.remote_probe_runs import (
+    _host_discovery_observations,
+    _ports,
+    _task_payload,
+)
 from orion_app.workers import worker
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -45,6 +50,56 @@ def test_remote_task_rejects_invalid_target_before_dispatch() -> None:
     zone = NetworkZone(id=uuid.uuid4(), name="lab", cidr="192.0.2.0/24")
     with pytest.raises(ValueError, match="target"):
         _task_payload(uuid.uuid4(), "tls", ["-oN /tmp/out"], [443], zone)
+
+
+def test_remote_host_discovery_task_carries_the_validated_zone_policy() -> None:
+    zone = NetworkZone(id=uuid.uuid4(), name="lab", cidr="192.0.2.0/24")
+    settings = {"enabled": True, "icmp_v4": True, "max_targets": 4}
+
+    task = _task_payload(
+        uuid.uuid4(),
+        "host_discovery",
+        ["target.example"],
+        [],
+        zone,
+        policy={"host_discovery": settings},
+    )
+
+    assert task["ports"] == []
+    assert task["scope_networks"] == ["192.0.2.0/24"]
+    assert task["policy"]["host_discovery"]["max_targets"] == 4
+
+
+def test_remote_host_observations_are_bound_to_task_targets_and_zone_scope() -> None:
+    probe_id, zone_id = uuid.uuid4(), uuid.uuid4()
+    probe = SimpleNamespace(id=probe_id, name="lab-probe")
+    zone = SimpleNamespace(id=zone_id, name="Lab")
+    task = SimpleNamespace(
+        status="completed",
+        request_payload={
+            "targets": ["target.example"],
+            "scope_networks": ["192.0.2.0/24"],
+            "policy": {"host_discovery": {"enabled": True, "icmp_v4": True}},
+        },
+    )
+    event = SimpleNamespace(
+        received_at=datetime.now(UTC),
+        payload={"result": {"observations": [
+            {"target": "target.example", "address": "192.0.2.10", "protocol": "icmpv4",
+             "status": "response", "observed_at": "2026-12-02T00:00:00+00:00", "rtt_ms": 1.0},
+            {"target": "target.example", "address": "198.51.100.10", "protocol": "icmpv4",
+             "status": "response", "observed_at": "2026-12-02T00:00:00+00:00", "rtt_ms": 1.0},
+            {"target": "other.example", "address": "192.0.2.11", "protocol": "icmpv4",
+             "status": "response", "observed_at": "2026-12-02T00:00:00+00:00", "rtt_ms": 1.0},
+        ]}},
+    )
+
+    rows = _host_discovery_observations(task, probe, zone, [event])
+
+    assert len(rows) == 1
+    assert rows[0]["address"] == "192.0.2.10"
+    assert rows[0]["probe_id"] == str(probe_id)
+    assert rows[0]["zone_name"] == "Lab"
 
 
 def test_worker_routes_remote_runs_away_from_the_local_scanner(monkeypatch) -> None:

@@ -292,11 +292,11 @@ export default function RunDetail() {
       </Card>}
       {(Boolean((snapshot.host_discovery as { enabled?: boolean } | undefined)?.enabled) || !!run.host_discovery_observations?.length) && <Card id="run-host-discovery" className="mb-6"><CardHeader><CardTitle>{t("hostDiscovery.title" as never)}</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("hostDiscovery.hint" as never)}</p>
-        {run.host_discovery_observations?.length ? <DataTable rows={run.host_discovery_observations} rowKey={(r: HostDiscoveryObservation) => `${r.target}:${r.address ?? "unknown"}:${r.protocol}`} columns={[
+        {run.host_discovery_observations?.length ? <DataTable rows={run.host_discovery_observations} rowKey={(r: HostDiscoveryObservation) => `${r.probe_id ?? "central"}:${r.target}:${r.address ?? "unknown"}:${r.protocol}`} columns={[
           { key: "target", header: "Target", values: (r) => [r.target, r.address ?? ""], render: (r) => <span>{r.target}{r.address && r.address !== r.target && <small className="ml-1 block text-muted">{r.address}</small>}</span> },
           { key: "method", header: t("hostDiscovery.method" as never), values: (r) => [r.method, r.protocol], render: (r) => <span>{r.method} · {r.protocol}</span> },
           { key: "status", header: t("col.status"), values: (r) => [r.status], render: (r) => <Badge tone={r.status === "response" ? "success" : r.status === "error" ? "danger" : "warning"}>{r.status}</Badge> },
-          { key: "source", header: t("hostDiscovery.source" as never), values: (r) => [r.source], render: (r) => r.source },
+          { key: "source", header: t("hostDiscovery.source" as never), values: (r) => [r.probe_name ?? r.source, r.zone_name ?? ""], render: (r) => <span>{r.probe_name ?? r.source}{r.zone_name && <small className="block text-muted">{r.zone_name}</small>}</span> },
           { key: "rtt", header: t("hostDiscovery.rtt" as never), values: (r) => [String(r.rtt_ms ?? "")], render: (r) => r.rtt_ms == null ? "—" : `${r.rtt_ms} ms` },
           { key: "mac", header: t("hostDiscovery.mac" as never), values: (r) => [r.mac_address ?? ""], render: (r) => r.mac_address ? <code className="text-xs">{r.mac_address}</code> : "—" },
           { key: "time", header: t("hostDiscovery.observed" as never), values: (r) => [r.observed_at], render: (r) => <span title={r.limitation}>{new Date(r.observed_at).toLocaleString()}</span> },

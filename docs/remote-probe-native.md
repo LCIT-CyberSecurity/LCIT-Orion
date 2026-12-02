@@ -8,7 +8,7 @@ La sonde expose une API HTTPS appelée par Orion central. Elle n'établit aucune
 
 - Debian 13 minimal, architecture amd64 ou arm64.
 - Paquet Orion Probe installé depuis une version approuvée du projet.
-- Installer uniquement les moteurs autorisés : `nmap`, `ssh-audit` et/ou `ike-scan`. La sonde n'annonce que les capacités dont les exécutables sont présents; le module TLS nécessite également le paquet Python `python-nmap` livré avec Orion.
+- Le paquet fournit `iputils-ping` pour les tâches de découverte ICMP. Les moteurs TLS, SSH et IPsec restent fournis par `nmap`, `ssh-audit` et `ike-scan`; seules les capacités dont les exécutables requis sont présents sont annoncées.
 - Un certificat serveur HTTPS et sa clé privée provisionnés hors bande. Le certificat et la clé doivent appartenir à `orion-probe`; mode `0600` pour la clé.
 - Règle de pare-feu autorisant l'adresse egress réelle d'Orion central vers le port d'écoute de cette sonde. L'authentification API et la vérification TLS restent obligatoires en complément.
 
@@ -55,7 +55,8 @@ Créer `/etc/orion-probe/config.json`, propriétaire `root:orion-probe`, mode `0
   "token_hash": "",
   "pairing_code_hash": "<SHA-256 du code de jumelage temporaire>",
   "pairing_expires_at": 1795800000,
-  "workers": 2
+  "workers": 2,
+  "allow_l2_discovery": false
 }
 ```
 
@@ -86,9 +87,20 @@ Le service s'exécute sans privilèges, avec `/var/lib/orion-probe` comme seul e
 - TLS utilise le moteur `tls_scanner` Orion, scanne les IP épinglées par résolution locale et fournit le nom d'origine comme SNI. Un hôte sans preuve TLS exploitable reste `indeterminate`; il n'est pas déclaré fermé.
 - SSH réutilise le service `ssh_audit.audit_target` avec `ssh-audit`, sans test de débit ni authentification.
 - IPsec réutilise `services.ipsec.probe_targets` avec deux versions IKE, sans retry et avec parallélisme borné.
-- DNS et les capacités avancées ne sont pas annoncés par ce prototype.
+- La découverte hôte accepte uniquement des cibles IP/FQDN déjà validées et des adresses épinglées par l'agent. ICMPv4/v6 émet au plus un echo par cible et respecte les budgets de cibles, délai, parallélisme et durée transmis par Orion et revalidés localement. Un silence reste `no_response` et ne signifie jamais que l'hôte est absent. Le type de tâche distant est `host_discovery`; sa contrainte de stockage est ajoutée par une migration réversible dédiée, sans changer l'historique.
+- ARP/NDP restent désactivés par défaut. Pour une sonde dédiée au même segment L2, l'administrateur peut installer `iputils-arping` et `ndisc6`, mettre `allow_l2_discovery` à `true` dans le fichier de configuration protégé, puis ajouter un drop-in systemd limité à cette sonde :
+
+  ```ini
+  [Service]
+  CapabilityBoundingSet=CAP_NET_RAW
+  AmbientCapabilities=CAP_NET_RAW
+  RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_PACKET
+  ```
+
+  Ne pas appliquer ce drop-in aux sondes qui n'en ont pas besoin. Sans ce choix explicite, l'agent retourne `not_tested` pour ARP/NDP. Même avec l'option activée, le moteur vérifie la route et refuse ARP/NDP si la cible est routée; une MAC n'est jamais présentée comme une identité globale.
+- Les observations de découverte distante restent typées et liées au scan, à la cible, à la sonde/zone et à l'horodatage. Elles apparaissent dans le détail du scan existant; elles ne modifient pas la note TLS et ne créent pas de lien de topologie.
 - La liste des capacités reflète les exécutables disponibles au démarrage. Après installation/retrait d'un moteur, redémarrer le service.
-- La signature testée est une signature de laboratoire; aucune clé de publication officielle n'est fournie. La procédure d'upgrade/rollback, la règle pare-feu automatisée et la recette multi-zones restent à faire. L'installation et le démarrage sous Debian 13 restent `NOT RUN`. Le POC devra aussi mesurer CPU, mémoire, stockage et latence.
+- La signature testée est une signature de laboratoire; aucune clé de publication officielle n'est fournie. La procédure d'upgrade/rollback, la règle pare-feu automatisée et la recette multi-zones restent à faire. L'installation et le démarrage sous Debian 13 restent `NOT RUN` tant que le cycle systemd n'a pas été validé dans un conteneur Debian 13 jetable. Le POC devra aussi mesurer CPU, mémoire, stockage et latence.
 
 ## Lancement depuis une définition ou une planification
 

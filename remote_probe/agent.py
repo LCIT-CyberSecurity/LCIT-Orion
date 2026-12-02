@@ -41,6 +41,7 @@ class ProbeAgent:
         capabilities: list[str] | None = None,
         pairing_code_hash: str = "",
         pairing_expires_at: int = 0,
+        allow_l2_discovery: bool = False,
     ) -> None:
         enforce_capabilities = executor is None or capabilities is not None
         if token_hash and (
@@ -55,6 +56,8 @@ class ProbeAgent:
             raise ValueError("pairing_code_hash must be a lowercase SHA-256 digest")
         if not 1 <= workers <= 8:
             raise ValueError("workers must be between 1 and 8")
+        if not isinstance(allow_l2_discovery, bool):
+            raise TypeError("allow_l2_discovery must be a boolean")
         self.state_dir = state_dir
         self.tasks_dir = state_dir / "tasks"
         self.tasks_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -75,11 +78,17 @@ class ProbeAgent:
             raise ValueError("configure a credential or an expiring pairing code")
         self.allowed_networks = tuple(allowed_networks)
         if executor is None:
-            executor = ProbeEngineExecutor()
+            executor = ProbeEngineExecutor(allow_l2_discovery=allow_l2_discovery)
             if capabilities is None:
                 capabilities = ProbeEngineExecutor.available_capabilities()
         self.capabilities = tuple(capabilities or [])
-        if set(self.capabilities) - {"tls", "ssh", "ipsec", "dns"}:
+        if set(self.capabilities) - {
+            "tls",
+            "ssh",
+            "ipsec",
+            "dns",
+            "host_discovery",
+        }:
             raise ValueError("probe capabilities contain an unsupported scan kind")
         self.executor = executor
         self._enforce_capabilities = enforce_capabilities
