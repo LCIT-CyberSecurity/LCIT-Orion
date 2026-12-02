@@ -29,7 +29,7 @@ from .logging_config import configure_logging
 from .models import ConfigError, PQCPrerequisiteError, ScanJob
 from .network import normalize_targets, resolve_target_fqdns
 from .pqc import check_pqc_prerequisites
-from .scanner import collect_scan_results, discover_open_tcp_ports, run_scan_with_progress, scan_tls_hosts_parallel
+from .scanner import collect_scan_results, discover_open_tcp_ports, run_scan_with_progress, scan_tls_hosts_parallel, tcp_port_observations
 
 TLS_ARGUMENTS = "-sV --version-light --script ssl-cert,ssl-enum-ciphers"
 
@@ -87,13 +87,15 @@ class ScanOutcome:
     excluded_targets: list[str] = field(default_factory=list)  # targets dropped because an exclusion covers them entirely
     duration_seconds: float = 0.0
     open_ports: dict[str, list[int]] = field(default_factory=dict)
+    port_observations: list[dict[str, Any]] = field(default_factory=list)
     scope_names_by_ip: dict[str, list[str]] = field(default_factory=dict)
 
 
 Hook = Callable[[str, dict[str, Any]], None]
 
 
-def collect_job_results(job, targets, logger, nmap, tqdm, cancel_event=None, on_event: Hook | None = None, on_host_done=None, on_open_ports=None):
+def collect_job_results(job, targets, logger, nmap, tqdm, cancel_event=None, on_event: Hook | None = None,
+                        on_host_done=None, on_open_ports=None, on_port_states=None):
     """Discovery + TLS scan + grading; shared by the CLI and the worker. Returns (results, findings)."""
     emit = on_event or (lambda name, data: None)
     results = []
@@ -106,10 +108,17 @@ def collect_job_results(job, targets, logger, nmap, tqdm, cancel_event=None, on_
         job.tls_check_requested_names.update(resolve_requested_names(targets))
     logger.debug("tls_scan_arguments=%s", TLS_ARGUMENTS)
 
+    def report_port_states(rows: list[dict[str, Any]]) -> None:
+        if on_port_states is None:
+            return
+        on_port_states([row for row in rows if not exclusions.ip_excluded(str(row.get("target", "")))
+                        and not exclusions.name_excluded(fqdn_cache.get(str(row.get("target", "")), ""))])
+
     if job.ports in ["fast", "all"]:
         logger.info("port_discovery_start mode=%s targets=%s", job.ports, targets)
         emit("phase", {"phase": "discovery"})
-        open_ports = discover_open_tcp_ports(nmap, tqdm, targets, job.ports, exclusions.nmap_argument())
+        open_ports = discover_open_tcp_ports(nmap, tqdm, targets, job.ports, exclusions.nmap_argument(),
+                                             on_port_states=report_port_states)
         if exclusions:  # nmap already skipped the addresses; names (wildcards, reverse names) are applied here
             dropped = [h for h in open_ports if exclusions.ip_excluded(h) or exclusions.name_excluded(fqdn_cache.get(h, ""))]
             for host in dropped:
@@ -134,6 +143,8 @@ def collect_job_results(job, targets, logger, nmap, tqdm, cancel_event=None, on_
         logger.info("tls_scan_start targets=%s ports=%s", targets, job.ports)
         emit("phase", {"phase": "tls_scan", "hosts": targets.split()})
         run_scan_with_progress(scanner, tqdm, "TLS scan", hosts=targets, ports=job.ports, arguments=tls_arguments)
+        if on_port_states is not None:
+            report_port_states(tcp_port_observations(scanner, f"Nmap TLS scan on selected ports {job.ports}"))
         if on_open_ports:
             open_ports = {}
             for host in scanner.all_hosts():
@@ -202,12 +213,29 @@ def execute_scan(job: ScanJob, cancel_event=None, on_event: Hook | None = None, 
     results, findings = [], {}
     open_ports_by_host: dict[str, set[int]] = {}
     scope_names_by_ip: dict[str, set[str]] = {}
+    port_observations: dict[tuple[str, int, str], dict[str, Any]] = {}
 
     def remember_open_ports(found: dict[str, list[int]], names_by_ip: dict[str, tuple[str, ...]] | None = None) -> None:
-        for host, ports in found.items():
-            open_ports_by_host.setdefault(host, set()).update(ports)
+        if collect_open_ports:
+            for host, ports in found.items():
+                open_ports_by_host.setdefault(host, set()).update(ports)
         for host, names in (names_by_ip or {}).items():
             scope_names_by_ip.setdefault(host, set()).update(names)
+
+    def remember_port_states(rows: list[dict[str, Any]]) -> None:
+        for row in rows:
+            host = str(row.get("target", ""))
+            if exclusions.ip_excluded(host):
+                continue
+            port = int(row["port"]) if row.get("port") is not None else -1
+            key = (host, port, str(row.get("transport", "tcp")))
+            if key not in port_observations and len(port_observations) >= 10000:
+                port_observations[("", -1, "tcp")] = {"observation_type": "port_state", "target": "", "address": "",
+                    "port": None, "transport": "tcp", "port_state": "not_tested", "status": "not_tested",
+                    "source": "Nmap TCP port scan", "method": "", "confidence": 0.0,
+                    "coverage": "Run-wide port observation limit of 10000 records was reached."}
+                break
+            port_observations[key] = row
     for pass_targets, pass_ports in pass_list:
         if cancel_event is not None and cancel_event.is_set():
             skipped.extend(normalize_targets(pass_targets).split())
@@ -216,6 +244,7 @@ def execute_scan(job: ScanJob, cancel_event=None, on_event: Hook | None = None, 
         pass_results, pass_findings = collect_job_results(
             pass_job, normalize_targets(pass_targets), logger, nmap, QuietProgress, cancel_event, on_event, host_done,
             remember_open_ports if collect_open_ports else None,
+            remember_port_states,
         )
         results.extend(pass_results)
         findings.update(pass_findings)
@@ -237,5 +266,7 @@ def execute_scan(job: ScanJob, cancel_event=None, on_event: Hook | None = None, 
         excluded_targets=excluded_targets,
         duration_seconds=duration,
         open_ports={host: sorted(ports) for host, ports in open_ports_by_host.items()},
+        port_observations=[port_observations[key] for key in sorted(port_observations)
+                           if not any(exclusions.name_excluded(name) for name in scope_names_by_ip.get(key[0], set()))],
         scope_names_by_ip={host: sorted(names) for host, names in scope_names_by_ip.items()},
     )

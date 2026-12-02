@@ -23,6 +23,7 @@ from orion_app.services.host_discovery import discover as discover_hosts
 from orion_app.services.host_discovery import write_report as write_host_report
 from orion_app.services.service_identification import identify_services
 from orion_app.services.service_identification import write_report as write_service_report
+from orion_app.services.nmap_nse import run as run_nmap_nse
 from orion_app.services.http_fingerprinting import fingerprint as fingerprint_http
 from orion_app.services.http_fingerprinting import write_report as write_http_report
 from orion_app.services.udp_discovery import probe_udp, write_report as write_udp_report
@@ -253,14 +254,42 @@ def main(argv: list[str]) -> int:
     cancel = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: cancel.set())
     def scan_services(snapshot: dict, passes: list[dict], open_ports: dict[str, list[int]] | None = None,
-                      scope_names_by_ip: dict[str, list[str]] | None = None):
-        config = snapshot.get("service_identification")
-        if not config or not config.get("enabled") or cancel.is_set():
-            return [], []
-        emit("phase", {"phase": "service_identification", "hosts": sorted({t for p in passes for t in p["targets"]})})
-        observations, _metadata = identify_services(passes, config, open_ports=open_ports,
-                                                     scope_names_by_ip=scope_names_by_ip, cancel=cancel)
-        files = write_service_report(observations, Path(payload["export_dir"]), payload["run_id"], snapshot["export_formats"])
+                      scope_names_by_ip: dict[str, list[str]] | None = None,
+                      port_observations: list[dict] | None = None):
+        config = snapshot.get("service_identification") or {}
+        observations = []
+        if config.get("enabled") and not cancel.is_set():
+            emit("phase", {"phase": "service_identification", "hosts": sorted({t for p in passes for t in p["targets"]})})
+            observations, _metadata = identify_services(passes, config, open_ports=open_ports,
+                                                         scope_names_by_ip=scope_names_by_ip, cancel=cancel)
+        # Merge port-state evidence into the existing inventory rows; never infer states
+        # for ports omitted by Nmap's --open discovery filter.
+        by_port = {(row.get("target"), row.get("port"), row.get("transport", "tcp")): row
+                   for row in observations if row.get("port") is not None}
+        for state in port_observations or []:
+            key = (state.get("target"), state.get("port"), state.get("transport", "tcp"))
+            existing = by_port.get(key)
+            if existing:
+                existing["discovery_port_state"] = state.get("port_state")
+                existing["state_reason"] = state.get("state_reason", "")
+                existing["discovery_observed_at"] = state.get("observed_at")
+                existing["discovery_source"] = state.get("source")
+                existing["coverage"] = state.get("coverage")
+            else:
+                row = {**state, "service": state.get("service", ""), "product": state.get("product", ""),
+                       "version": state.get("version", ""), "extra_info": "", "tunnel": "",
+                       "method": state.get("method", ""), "port_source": state.get("source"),
+                       "port_observed_at": state.get("observed_at"), "scope_targets":
+                       (scope_names_by_ip or {}).get(str(state.get("target")), [])}
+                observations.append(row)
+                by_port[key] = row
+        nse = (config.get("nse") or {})
+        if nse.get("enabled") and "tls" in snapshot.get("enabled_controls", [snapshot.get("control_type")]):
+            nse_observations, _nse_metadata = run_nmap_nse(open_ports or {}, nse, cancel=cancel)
+            for row in nse_observations:
+                row["scope_targets"] = (scope_names_by_ip or {}).get(str(row.get("target")), [])
+            observations.extend(nse_observations)
+        files = write_service_report(observations, Path(payload["export_dir"]), payload["run_id"], snapshot["export_formats"]) if observations else []
         return observations, files
     def scan_quic_for_snapshot(snapshot: dict):
         config = snapshot.get("quic")
@@ -277,6 +306,7 @@ def main(argv: list[str]) -> int:
         emit("phase", {"phase": "http_fingerprinting", "hosts": sorted({str(row.get("target")) for row in service_observations if row.get("target")})})
         observations = fingerprint_http(service_observations, config, cancel=cancel)
         files = write_http_report(observations, Path(payload["export_dir"]), payload["run_id"], snapshot["export_formats"])
+        return observations, files
     def scan_udp_for_snapshot(snapshot: dict):
         config = snapshot.get("udp_discovery") or {}
         if not config.get("enabled"):
@@ -400,7 +430,8 @@ def main(argv: list[str]) -> int:
                            collect_open_ports=bool(service_config.get("enabled")))
     service_observations, service_files = scan_services(payload["snapshot"], payload["snapshot"]["passes"],
                                                         open_ports=getattr(outcome, "open_ports", {}) if service_config.get("enabled") else None,
-                                                        scope_names_by_ip=getattr(outcome, "scope_names_by_ip", {}))
+                                                        scope_names_by_ip=getattr(outcome, "scope_names_by_ip", {}),
+                                                        port_observations=getattr(outcome, "port_observations", []))
     http_observations, http_files = scan_http_for_snapshot(payload["snapshot"], service_observations)
     outcome.written_files.extend(http_files)
     if service_observations:

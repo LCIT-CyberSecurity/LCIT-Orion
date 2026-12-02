@@ -37,6 +37,7 @@ from orion_app.models import (
 from orion_app.models.policy import PUBLISHED
 from orion_app.services.targets import address_count
 from orion_app.services.trust_stores import TrustStoreError, resolve_for_snapshot
+from orion_app.services.nmap_nse import validate_profile as validate_nmap_nse_profile
 from orion_app.services.http_fingerprinting import validate_profile as validate_http_fingerprinting
 from orion_app.services.udp_discovery import validate_settings as validate_udp_discovery
 from tls_scanner.config import build_job_from_sections
@@ -114,7 +115,7 @@ def validate_host_discovery_profile(content: Any) -> None:
 
 def validate_service_identification_profile(content: Any) -> None:
     """Validate fixed Nmap service-probe budgets; no command or NSE options are user-configurable."""
-    if not isinstance(content, dict) or set(content) - {"strategy", "max_targets", "max_services", "timeout_seconds", "max_parallelism"}:
+    if not isinstance(content, dict) or set(content) - {"strategy", "max_targets", "max_services", "timeout_seconds", "max_parallelism", "nse"}:
         raise PlanError("service_identification contains unsupported fields")
     strategy = content.get("strategy", "fast")
     limits = {
@@ -129,6 +130,11 @@ def validate_service_identification_profile(content: Any) -> None:
         value = content.get(key, _default)
         if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
             raise PlanError(f"service_identification.{key} must be between {minimum} and {maximum}")
+    if "nse" in content:
+        try:
+            validate_nmap_nse_profile(content["nse"])
+        except ValueError as error:
+            raise PlanError(str(error)) from error
 
 
 def validate_os_identification_profile(content: Any) -> None:
@@ -195,6 +201,10 @@ def _service_identification_snapshot(definition: ScanDefinition, profile_content
     if not definition.service_identification_enabled:
         return None
     settings = profile_content.get("service_identification") or {}
+    try:
+        nse = validate_nmap_nse_profile(copy.deepcopy(settings.get("nse") or {"enabled": False}))
+    except ValueError as error:
+        raise PlanError(str(error)) from error
     return {
         "enabled": True,
         "strategy": settings.get("strategy", "fast"),
@@ -203,6 +213,7 @@ def _service_identification_snapshot(definition: ScanDefinition, profile_content
         "timeout_seconds": settings.get("timeout_seconds", 45),
         "max_parallelism": settings.get("max_parallelism", 5),
         "source": "nmap -sV; selected target scope only",
+        "nse": nse,
     }
 
 
@@ -292,6 +303,8 @@ def build_snapshot(db: DbSession, definition: ScanDefinition, max_addresses: int
     quic_config = effective_config(quic_profile, definition.quic_enabled) if "tls" in selected else None
     default_ports = scan_cfg.get("ports", "fast")
     service_identification = _service_identification_snapshot(definition, profile_content)
+    if ((service_identification or {}).get("nse", {}).get("enabled") and "tls" not in selected):
+        raise PlanError("Nmap NSE currently requires a TLS-enabled scan to reuse its verified TCP port observations")
     try:
         http_fingerprinting = validate_http_fingerprinting(
             copy.deepcopy(profile_content.get("http_fingerprinting") or {"enabled": False}))

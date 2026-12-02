@@ -231,10 +231,14 @@ export default function RunDetail() {
       </Card>}
       {(Boolean((snapshot.service_identification as { enabled?: boolean } | undefined)?.enabled) || !!run.service_observations?.length) && <Card id="run-services" className="mb-6"><CardHeader><CardTitle>{t("service.results" as never)}</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("service.resultsHint" as never)}</p>
-        {run.service_observations?.length ? <DataTable rows={run.service_observations} rowKey={(r: ServiceObservation) => `${r.target}:${r.port ?? "none"}`} columns={[
+        {!(snapshot.service_identification as { nse?: { enabled?: boolean } } | undefined)?.nse?.enabled && <p className="px-5 pb-3 text-xs text-muted">{t("nse.notExecuted" as never)}</p>}
+        {run.service_observations?.length ? <DataTable rows={run.service_observations} rowKey={(r: ServiceObservation) => `${r.target}:${r.port ?? "none"}:${r.observation_type ?? "service"}:${r.script_id ?? ""}`} columns={[
           { key: "target", header: "Target", values: (r) => [r.target, ...(r.scope_targets ?? [])], render: (r) => <span>{r.target || "—"}{!!r.scope_targets?.length && r.scope_targets.some((name) => name !== r.target) && <small className="ml-1 block text-muted">{r.scope_targets.filter((name) => name !== r.target).join(", ")}</small>}</span> },
           { key: "port", header: "TCP", values: (r) => [String(r.port ?? "")], render: (r) => r.port ?? "—" },
+          { key: "port_state", header: t("nse.portState" as never), values: (r) => [r.port_state ?? r.discovery_port_state ?? ""], render: (r) => r.port_state ?? r.discovery_port_state ?? "—" },
           { key: "service", header: t("service.name" as never), values: (r) => [r.service, r.product, r.version], render: (r) => <span>{r.service || "—"}{r.product && ` · ${r.product}`}{r.version && ` ${r.version}`}</span> },
+          { key: "nse", header: t("nse.output" as never), values: (r) => [r.script_id ?? "", r.output ?? "", JSON.stringify(r.data ?? {})], render: (r) => r.script_id ? <details><summary><code>{r.script_id}</code> · {r.status}</summary><pre className="max-w-xl whitespace-pre-wrap break-words text-xs">{r.output || JSON.stringify(r.data ?? {}, null, 2) || "—"}</pre><small className="text-muted">{r.source} · {r.observed_at ?? "—"} · {r.limitation ?? ""}</small></details> : "—" },
+          { key: "provenance", header: "Source / observed", values: (r) => [r.source, r.method ?? "", r.observed_at ?? ""], render: (r) => <span className="text-xs">{r.source}{r.method ? ` · ${r.method}` : ""}<small className="block text-muted">{r.observed_at ?? "—"}</small></span> },
           { key: "confidence", header: t("service.confidence" as never), values: (r) => [String(r.confidence)], render: (r) => `${Math.round(r.confidence * 100)}%` },
           { key: "status", header: t("col.status"), values: (r) => [r.status], render: (r) => <Badge tone={r.status === "observed" ? "success" : r.status === "probable" ? "warning" : "neutral"}>{r.status}</Badge> },
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("run.serviceNoResults" as never)}</p>}
