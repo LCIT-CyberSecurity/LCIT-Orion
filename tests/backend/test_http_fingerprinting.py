@@ -1,7 +1,7 @@
 from orion_app.services import http_fingerprinting as http
 import time
 import io
-import http.client
+from http import client as http_client
 import pytest
 import socket
 
@@ -18,7 +18,10 @@ class Response:
 
     def __init__(self, status=200, headers=None):
         self.status = status
-        self.headers = headers or [("Server", "nginx/1.2"), ("Set-Cookie", "secret=value"), ("Content-Security-Policy", "default-src 'self'")]
+        self.headers = headers if headers is not None else [
+            ("Server", "nginx/1.2"), ("Set-Cookie", "secret=value"),
+            ("Content-Security-Policy", "default-src 'self'"),
+        ]
 
     def getheaders(self):
         return self.headers
@@ -141,10 +144,10 @@ def test_profile_quotas_are_strict_and_default_is_off():
 
 def test_header_reader_enforces_line_and_total_byte_caps():
     reader = http._HeaderReader(io.BytesIO(b"x" * (http.MAX_HEADER_LINE + 1)))
-    with pytest.raises(http.client.LineTooLong):
+    with pytest.raises(http_client.LineTooLong):
         reader.readline()
     reader = http._HeaderReader(io.BytesIO((b"x" * (http.MAX_HEADER_LINE - 1) + b"\n") * 5))
     for _ in range(4):
         reader.readline()
-    with pytest.raises(http.client.HTTPException):
+    with pytest.raises(http_client.HTTPException):
         reader.readline()

@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0027_http_fingerprinting_observations"
+revision = "0027_http_obs"
 down_revision = "0026_ssh_no_service_status"
 branch_labels = None
 depends_on = None
