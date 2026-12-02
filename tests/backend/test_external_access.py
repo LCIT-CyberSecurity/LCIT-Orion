@@ -292,7 +292,8 @@ def test_external_documentation_is_scoped_and_depends_on_the_service(admin):
     set_service(admin, "api", True)
     schema = httpx.get(f"{API}/api/v1/openapi.json").json()
     assert set(schema["paths"]) == {"/api/v1/me", "/api/v1/scans", "/api/v1/scans/{scan_id}", "/api/v1/scans/{scan_id}/summary",
-                                    "/api/v1/scans/{scan_id}/endpoints", "/api/v1/scans/{scan_id}/findings", "/api/v1/scans/{scan_id}/comparison"}
+                                    "/api/v1/scans/{scan_id}/endpoints", "/api/v1/scans/{scan_id}/findings", "/api/v1/scans/{scan_id}/comparison",
+                                    "/api/v1/inventory/assets"}
     assert {m for item in schema["paths"].values() for m in item} == {"get"}
     assert schema["components"]["securitySchemes"]["personalApiToken"]["scheme"] == "bearer"
     text_ = str(schema).lower()
