@@ -167,7 +167,17 @@ function GenericProfileForm({ value, onChange }: { value: Content; onChange: (c:
     <section className="space-y-3"><h3 className="text-sm font-semibold">VPN IPsec / IKE</h3><IpsecProfileForm value={value.ipsec ?? { ike: { versions: ["IKEv1", "IKEv2"], ports: [500, 4500], timeout_ms: 1000, retries: 0, max_parallelism: 4, nat_t: true, aggressive_mode: false } }} onChange={(ipsec) => onChange({ ...value, ipsec })} /></section>
     <section className="space-y-3"><h3 className="text-sm font-semibold">SSH</h3><SshProfileForm value={value} onChange={onChange} /></section>
     <section className="space-y-3"><ServiceIdentificationProfileForm value={value.service_identification ?? {}} onChange={(service_identification) => onChange({ ...value, service_identification })} /></section>
+    <section className="space-y-3"><OsIdentificationProfileForm value={value.os_identification ?? {}} onChange={(os_identification) => onChange({ ...value, os_identification })} /></section>
   </div>;
+}
+
+function OsIdentificationProfileForm({ value, onChange }: { value: Record<string, unknown>; onChange: (v: Record<string, unknown>) => void }) {
+  const { t } = useI18n();
+  return <fieldset className="space-y-3 rounded-sm border border-hairline p-3">
+    <legend className="px-1 text-sm font-medium">{t("osIdentification.results" as never)}</legend>
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={value.enabled === true} onChange={(e) => onChange({ ...value, enabled: e.target.checked })} />{t("osIdentification.enable" as never)}</label>
+    <Field label={t("osIdentification.maxTargets" as never)} hint={t("osIdentification.profileHint" as never)}><Input type="number" min={1} max={256} value={Number(value.max_targets ?? 128)} onChange={(e) => onChange({ ...value, max_targets: Number(e.target.value) })} /></Field>
+  </fieldset>;
 }
 
 function VersionedTab({ kind, technology, Form, blank }: { kind: "policies" | "profiles"; technology: "tls" | "ipsec" | "ssh" | "generic"; Form: ComponentType<{ value: Content; onChange: (c: Content) => void }>; blank: Content }) {

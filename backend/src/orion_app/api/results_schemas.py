@@ -176,6 +176,7 @@ class RunDetail(Run):
     mail_security_results: list[dict[str, Any]] = Field([], description="Read-only mail posture observations, limited to selected FQDNs. Empty when the optional check is disabled.")
     ssh_observations: list[dict[str, Any]] = Field([], description="Unauthenticated ssh-audit protocol observations, separate from TLS grades.")
     service_observations: list[dict[str, Any]] = Field([], description="Optional bounded Nmap service-identification observations, separate from TLS grades.")
+    os_identification_observations: list[dict[str, Any]] = Field([], description="Evidence-backed OS/equipment hints derived only from persisted service or SNMPv3 inventory observations.")
     quic_observations: list[dict[str, Any]] = Field([], description="Optional bounded aioquic UDP handshake observations. Silence/timeouts are inconclusive; no TLS grade is inferred.")
     host_discovery_observations: list[dict[str, Any]] = Field([], description="Optional, bounded ICMP and local-link host reachability observations. Silence does not establish host absence.")
 
