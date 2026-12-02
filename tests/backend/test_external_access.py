@@ -250,6 +250,32 @@ def test_pagination_and_filters_are_validated(admin, on, run):
     assert c.get(f"/api/v1/scans/{run['id']}/findings", params={"severity": "nope"}).status_code == 422
 
 
+def test_normalized_inventory_is_authenticated_bounded_and_read_only(admin, on):
+    who = authorised(admin, "USER")
+    value = f"orion-inventory-{uuid.uuid4().hex[:12]}.example"
+    created = who.post("/api/targets", json={"name": "Inventory fixture", "value": value, "ports": "", "description": "private target description"})
+    assert created.status_code == 201, created.text
+    target_id = created.json()["id"]
+    try:
+        with rest(generate(who, "api")) as client:
+            page = client.get("/api/v1/inventory/assets", params={"kind": "target", "q": value, "limit": 1})
+            assert page.status_code == 200, page.text
+            body = page.json()
+            assert body["pagination"]["limit"] == 1 and body["pagination"]["total"] == 1
+            assert len(body["items"]) == 1
+            asset = body["items"][0]
+            assert asset["id"] == target_id and asset["kind"] == "target"
+            assert value in asset["aliases"] and asset["observations"] == []
+            assert "private target description" not in page.text and "owner_id" not in page.text
+            assert client.get("/api/v1/inventory/assets", params={"kind": "invalid"}).status_code == 422
+            assert client.get("/api/v1/inventory/assets", params={"offset": 10001}).status_code == 422
+            assert client.post("/api/v1/inventory/assets", json={}).status_code in (404, 405)
+            assert httpx.get(f"{API}/api/v1/inventory/assets").status_code == 401
+            assert client.get("/api/v1/openapi.json").json()["paths"]["/api/v1/inventory/assets"]
+    finally:
+        assert who.delete(f"/api/targets/{target_id}").status_code == 204
+
+
 def test_no_business_write_through_the_external_api(admin, on, run):
     c = rest(generate(authorised(admin, "OPERATOR"), "api"))
     before = admin.get("/api/scan-runs").json()
@@ -266,7 +292,8 @@ def test_external_documentation_is_scoped_and_depends_on_the_service(admin):
     set_service(admin, "api", True)
     schema = httpx.get(f"{API}/api/v1/openapi.json").json()
     assert set(schema["paths"]) == {"/api/v1/me", "/api/v1/scans", "/api/v1/scans/{scan_id}", "/api/v1/scans/{scan_id}/summary",
-                                    "/api/v1/scans/{scan_id}/endpoints", "/api/v1/scans/{scan_id}/findings", "/api/v1/scans/{scan_id}/comparison"}
+                                    "/api/v1/scans/{scan_id}/endpoints", "/api/v1/scans/{scan_id}/findings", "/api/v1/scans/{scan_id}/comparison",
+                                    "/api/v1/inventory/assets"}
     assert {m for item in schema["paths"].values() for m in item} == {"get"}
     assert schema["components"]["securitySchemes"]["personalApiToken"]["scheme"] == "bearer"
     text_ = str(schema).lower()
