@@ -13,9 +13,11 @@ import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session as DbSession
 
 from conftest import API, LAB, Api, make_definition, make_user, wait_final
 from orion_app.mcp_server import LEGACY_MCP_TOOL_NAMES, MCP_TOOL_NAMES
+from orion_app.models import ScanRun, TargetDnsObservation
 
 NO_RUN = "00000000-0000-4000-8000-000000000000"
 engine = create_engine(os.environ["ORION_DATABASE_URL"])
@@ -274,6 +276,84 @@ def test_normalized_inventory_is_authenticated_bounded_and_read_only(admin, on):
             assert client.get("/api/v1/openapi.json").json()["paths"]["/api/v1/inventory/assets"]
     finally:
         assert who.delete(f"/api/targets/{target_id}").status_code == 204
+
+
+def test_normalized_inventory_keeps_shared_alias_conflicts_and_zone_views(admin, on):
+    who = authorised(admin, "OPERATOR")
+    suffix = uuid.uuid4().hex[:12]
+    values = [f"inventory-one-{suffix}.example", f"inventory-two-{suffix}.example"]
+    target_ids = []
+    zone_ids = []
+    run_ids = []
+    try:
+        for value in values:
+            created = who.post("/api/targets", json={"name": value, "value": value, "ports": ""})
+            assert created.status_code == 201, created.text
+            target_ids.append(created.json()["id"])
+
+        shared_zone = who.post("/api/map/zones", json={
+            "name": f"inventory-shared-{suffix}", "zone_type": "dmz", "target_ids": target_ids,
+        })
+        assert shared_zone.status_code == 201, shared_zone.text
+        zone_ids.append(shared_zone.json()["id"])
+        second_zone = who.post("/api/map/zones", json={
+            "name": f"inventory-second-{suffix}", "zone_type": "internal", "target_ids": [target_ids[0]],
+        })
+        assert second_zone.status_code == 201, second_zone.text
+        zone_ids.append(second_zone.json()["id"])
+
+        with DbSession(engine) as db:
+            for target_id in target_ids:
+                db.add(TargetDnsObservation(target_id=uuid.UUID(target_id), ips=[{"ip": "192.0.2.77"}], cnames=[]))
+            for service in ("product-a", "product-b"):
+                run = ScanRun(
+                    fingerprint=uuid.uuid4().hex,
+                    status="completed",
+                    name=f"inventory fixture {service}",
+                    config_snapshot={"remote_probe_ids": []},
+                    service_observations=[{
+                        "target": "192.0.2.77", "scope_targets": values, "transport": "tcp", "port": 8080,
+                        "service": service, "status": "observed", "method": "inventory fixture",
+                    }, {
+                        "target": "198.51.100.77", "transport": "tcp", "port": 8080,
+                        "service": "unlinked-false-positive", "status": "observed", "method": "inventory fixture",
+                    }],
+                    queued_at=datetime.now(UTC),
+                    finished_at=datetime.now(UTC),
+                )
+                db.add(run)
+                db.flush()
+                run_ids.append(run.id)
+            db.commit()
+
+        with rest(generate(who, "api")) as client:
+            page = client.get("/api/v1/inventory/assets", params={"kind": "target", "zone_id": zone_ids[0], "limit": 1})
+            assert page.status_code == 200, page.text
+            body = page.json()
+            assert body["pagination"]["total"] == 2 and body["pagination"]["limit"] == 1
+            other_page = client.get("/api/v1/inventory/assets", params={
+                "kind": "target", "zone_id": zone_ids[0], "limit": 1, "offset": 1,
+            })
+            assert other_page.status_code == 200, other_page.text
+            assets = body["items"] + other_page.json()["items"]
+            assert {asset["id"] for asset in assets} == set(target_ids)
+            for asset in assets:
+                assert zone_ids[0] in {zone["id"] for zone in asset["zones"]}
+                if asset["id"] == target_ids[0]:
+                    assert zone_ids[1] in {zone["id"] for zone in asset["zones"]}
+                observations = asset["observations"]
+                assert {item["value"]["service"] for item in observations} == {"product-a", "product-b"}
+                assert all(item["identity_ambiguous"] for item in observations)
+                assert all("unlinked-false-positive" not in str(item) for item in observations)
+    finally:
+        if run_ids:
+            with DbSession(engine) as db:
+                db.query(ScanRun).filter(ScanRun.id.in_(run_ids)).delete(synchronize_session=False)
+                db.commit()
+        for zone_id in zone_ids:
+            assert who.delete(f"/api/map/zones/{zone_id}").status_code == 204
+        for target_id in target_ids:
+            assert who.delete(f"/api/targets/{target_id}").status_code == 204
 
 
 def test_no_business_write_through_the_external_api(admin, on, run):
