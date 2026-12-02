@@ -37,6 +37,7 @@ from orion_app.models import (
 from orion_app.models.policy import PUBLISHED
 from orion_app.services.targets import address_count
 from orion_app.services.trust_stores import TrustStoreError, resolve_for_snapshot
+from orion_app.services.http_fingerprinting import validate_profile as validate_http_fingerprinting
 from orion_app.services.udp_discovery import validate_settings as validate_udp_discovery
 from tls_scanner.config import build_job_from_sections
 from tls_scanner.constants import ALLOWED_EXPORT_FORMATS
@@ -54,7 +55,7 @@ class PlanError(ValueError):
 
 def validate_profile_content(content: dict[str, Any]) -> None:
     """Validate with the engine's own parser, so the WebUI accepts exactly what YAML accepts."""
-    allowed = {"scan", "checks", "service_identification", "udp_discovery", "os_identification", "host_discovery"}
+    allowed = {"scan", "checks", "service_identification", "http_fingerprinting", "udp_discovery", "os_identification", "host_discovery"}
     if set(content) - allowed:
         raise PlanError(f"unsupported profile sections: {sorted(set(content) - allowed)}")
     checks = content.get("checks", {})
@@ -77,6 +78,11 @@ def validate_profile_content(content: dict[str, Any]) -> None:
         raise PlanError(str(error)) from error
     if "service_identification" in content:
         validate_service_identification_profile(content["service_identification"])
+    if "http_fingerprinting" in content:
+        try:
+            validate_http_fingerprinting(content["http_fingerprinting"])
+        except ValueError as error:
+            raise PlanError(str(error)) from error
     if "udp_discovery" in content:
         try:
             validate_udp_discovery(content["udp_discovery"])
@@ -138,7 +144,7 @@ def validate_os_identification_profile(content: Any) -> None:
 
 def validate_generic_profile_content(content: dict[str, Any]) -> None:
     """Validate independent, versioned sections for the currently available engines."""
-    if (not isinstance(content, dict) or not content or set(content) - {"tls", "ipsec", "ssh", "service_identification", "udp_discovery", "os_identification", "host_discovery"}
+    if (not isinstance(content, dict) or not content or set(content) - {"tls", "ipsec", "ssh", "service_identification", "http_fingerprinting", "udp_discovery", "os_identification", "host_discovery"}
             or not set(content).intersection({"tls", "ipsec", "ssh"})):
         raise PlanError("generic profiles may contain tls, ipsec, ssh and service_identification sections")
     if "tls" in content:
@@ -151,6 +157,11 @@ def validate_generic_profile_content(content: dict[str, Any]) -> None:
         validate_ssh_profile({"ssh": content["ssh"]})
     if "service_identification" in content:
         validate_service_identification_profile(content["service_identification"])
+    if "http_fingerprinting" in content:
+        try:
+            validate_http_fingerprinting(content["http_fingerprinting"])
+        except ValueError as error:
+            raise PlanError(str(error)) from error
     if "udp_discovery" in content:
         try:
             validate_udp_discovery(content["udp_discovery"])
@@ -282,6 +293,25 @@ def build_snapshot(db: DbSession, definition: ScanDefinition, max_addresses: int
     default_ports = scan_cfg.get("ports", "fast")
     service_identification = _service_identification_snapshot(definition, profile_content)
     try:
+        http_fingerprinting = validate_http_fingerprinting(
+            copy.deepcopy(profile_content.get("http_fingerprinting") or {"enabled": False}))
+    except ValueError as error:
+        raise PlanError(str(error)) from error
+    if http_fingerprinting["enabled"] and "tls" not in selected:
+        raise PlanError("HTTP fingerprinting requires a TLS-enabled scan to reuse its verified TCP open-port observations")
+    if http_fingerprinting["enabled"] and service_identification is None:
+        service_settings = profile_content.get("service_identification") or {}
+        validate_service_identification_profile(service_settings)
+        service_identification = {
+            "enabled": True, "strategy": service_settings.get("strategy", "fast"),
+            "max_targets": service_settings.get("max_targets", 64), "max_services": service_settings.get("max_services", 200),
+            "timeout_seconds": service_settings.get("timeout_seconds", 45), "max_parallelism": service_settings.get("max_parallelism", 5),
+            "source": "nmap -sV; selected target scope only",
+        }
+    elif http_fingerprinting["enabled"]:
+        service_identification["max_targets"] = max(service_identification["max_targets"], http_fingerprinting["max_targets"])
+        service_identification["max_services"] = max(service_identification["max_services"], http_fingerprinting["max_endpoints"])
+    try:
         udp_discovery = validate_udp_discovery(copy.deepcopy(profile_content.get("udp_discovery") or {"enabled": False, "ports": []}))
     except ValueError as error:
         raise PlanError(str(error)) from error
@@ -382,7 +412,8 @@ def build_snapshot(db: DbSession, definition: ScanDefinition, max_addresses: int
         return {
             "control_type": "ipsec", "definition": {"id": str(definition.id), "name": definition.name},
             "profile": {"id": str(definition.profile_id), "version_id": str(profile_version.id), "version": profile_version.version},
-            "ike": ike, "scan": scan_cfg, "service_identification": service_identification, "udp_discovery": udp_discovery,
+            "ike": ike, "scan": scan_cfg, "service_identification": service_identification,
+            "http_fingerprinting": http_fingerprinting, "udp_discovery": udp_discovery,
             "target_zones": zones_by_target,
             "os_identification": os_identification,
             "host_discovery": host_discovery,
@@ -425,6 +456,7 @@ def build_snapshot(db: DbSession, definition: ScanDefinition, max_addresses: int
         "checks": checks,
         "mail_security": mail_security,
         "service_identification": service_identification,
+        "http_fingerprinting": http_fingerprinting,
         "udp_discovery": udp_discovery,
         "target_zones": zones_by_target,
         "os_identification": os_identification,
@@ -537,6 +569,8 @@ def fingerprint(snapshot: dict[str, Any]) -> str:
         material["mail_security"] = mail_security
     if (snapshot.get("service_identification") or {}).get("enabled"):
         material["service_identification"] = snapshot["service_identification"]
+    if (snapshot.get("http_fingerprinting") or {}).get("enabled"):
+        material["http_fingerprinting"] = snapshot["http_fingerprinting"]
     if (snapshot.get("udp_discovery") or {}).get("enabled"):
         material["udp_discovery"] = snapshot["udp_discovery"]
         material["target_zones"] = snapshot.get("target_zones", {})

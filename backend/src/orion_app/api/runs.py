@@ -48,7 +48,7 @@ from orion_app.services.trust_stores import public_snapshot
 router = APIRouter(prefix="/api", tags=["runs"])
 auditor = require_role(Role.AUDITOR)
 user_only = require_role(Role.USER)
-MEDIA = {"html": "text/html", "md": "text/markdown", "csv": "text/csv", "findings_csv": "text/csv", "contextual_risk_csv": "text/csv", "mail_security_csv": "text/csv", "service_csv": "text/csv", "quic_csv": "text/csv", "ipsec_html": "text/html", "ipsec_md": "text/markdown", "ipsec_csv": "text/csv", "ssh_html": "text/html", "ssh_md": "text/markdown", "ssh_csv": "text/csv", "cbom": "application/json", "metadata": "application/json"}
+MEDIA = {"html": "text/html", "md": "text/markdown", "csv": "text/csv", "findings_csv": "text/csv", "contextual_risk_csv": "text/csv", "mail_security_csv": "text/csv", "service_csv": "text/csv", "http_fingerprinting_csv": "text/csv", "quic_csv": "text/csv", "ipsec_html": "text/html", "ipsec_md": "text/markdown", "ipsec_csv": "text/csv", "ssh_html": "text/html", "ssh_md": "text/markdown", "ssh_csv": "text/csv", "cbom": "application/json", "metadata": "application/json"}
 
 
 def run_plan(snapshot: dict | None) -> dict | None:
@@ -146,6 +146,7 @@ def get_run(run_id: uuid.UUID, db: DbSession = Depends(get_db), user: User = Dep
         for x in db.execute(select(RunSshObservation).where(RunSshObservation.run_id == r.id).order_by(RunSshObservation.target, RunSshObservation.port)).scalars()
     ]
     out["service_observations"] = r.service_observations or []
+    out["http_observations"] = r.http_observations or []
     out["udp_observations"] = r.udp_observations or []
     out["quic_observations"] = r.quic_observations or []
     out["host_discovery_observations"] = r.host_discovery_observations or []

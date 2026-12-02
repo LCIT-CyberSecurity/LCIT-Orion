@@ -185,6 +185,12 @@ def _markdown_sections(snapshot: dict, outcome: dict, status: str) -> str:
         observations = outcome.get("service_observations") or []
         parts += ["## Service identification", "", f"{_result_state(observations, status, response_status=None)} {len(observations)} observation(s) recorded; scan state: {status}.", "",
                   _md_table(("Target", "TCP", "Service", "Product", "Version", "Status"), [(item.get("target"), item.get("port"), item.get("service"), item.get("product"), item.get("version"), item.get("status")) for item in observations]), ""]
+    http_config = snapshot.get("http_fingerprinting") or {}
+    if http_config.get("enabled"):
+        observations = outcome.get("http_observations") or []
+        parts += ["## HTTP application observations", "", "Untrusted response headers only. No HTML body, cookies or authentication data is collected. Security headers are recorded as presence observations without scoring.", "",
+                  _md_table(("Target", "Port", "Scheme", "Status", "HTTP", "Technical headers", "Security headers", "Hints", "State", "Confidence", "Limitations"),
+                            [(item.get("target"), item.get("port"), item.get("scheme"), item.get("status_code"), item.get("http_version"), item.get("headers") or {}, item.get("security_headers") or {}, item.get("technology_hints") or [], item.get("status"), item.get("confidence"), item.get("limitation")) for item in observations]), ""]
     os_config = snapshot.get("os_identification") or {}
     if os_config.get("enabled"):
         from orion_app.services.os_identification import identify
@@ -249,6 +255,16 @@ def build_sections(snapshot: dict, outcome: dict) -> tuple[list[tuple[str, str]]
     if service:
         links.append(("control-services", "Services"))
         sections.append(service)
+    http_config = snapshot.get("http_fingerprinting") or {}
+    if http_config.get("enabled"):
+        observations = outcome.get("http_observations") or []
+        rows = [(item.get("target"), item.get("port"), item.get("scheme"), item.get("status_code"), item.get("http_version"),
+                 item.get("headers") or {}, item.get("security_headers") or {}, item.get("technology_hints") or [],
+                 item.get("status"), item.get("confidence"), item.get("limitation")) for item in observations]
+        sections.append(_section("control-http-fingerprinting", "HTTP application observations",
+                                 "Untrusted response headers only. No HTML body, cookies or authentication data is collected.",
+                                 _table(("Target", "Port", "Scheme", "Status", "HTTP", "Technical headers", "Security headers (observed)", "Hints", "State", "Confidence", "Limitations"), rows)))
+        links.append(("control-http-fingerprinting", "HTTP observations"))
     os_config = snapshot.get("os_identification") or {}
     if os_config.get("enabled"):
         from orion_app.services.os_identification import identify
@@ -282,9 +298,10 @@ def finalize_multiprotocol_reports(snapshot: dict, outcome: dict, export_dir: Pa
     mail_enabled = bool((snapshot.get("mail_security") or {}).get("enabled"))
     os_enabled = bool((snapshot.get("os_identification") or {}).get("enabled"))
     service_enabled = bool((snapshot.get("service_identification") or {}).get("enabled"))
+    http_enabled = bool((snapshot.get("http_fingerprinting") or {}).get("enabled"))
     quic_enabled = bool(snapshot.get("quic"))
     udp_enabled = bool((snapshot.get("udp_discovery") or {}).get("enabled"))
-    if len(controls) < 2 and not mail_enabled and not service_enabled and not quic_enabled and not udp_enabled and not os_enabled:
+    if len(controls) < 2 and not mail_enabled and not service_enabled and not quic_enabled and not http_enabled and not udp_enabled and not os_enabled:
         return []
     links, sections, markdown_sections = build_sections(snapshot, outcome)
     formats = set(snapshot.get("export_formats") or [])

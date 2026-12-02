@@ -2,7 +2,7 @@ import { ArrowLeft, Download, GitCompare, Trash2, XCircle } from "lucide-react";
 import { useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, downloadUrl } from "../api/client";
-import type { Comparison, Endpoint, Finding, FindingBrief, RemoteProbeRunTask, RunDetail as Detail, ServiceObservation, UdpObservation, OsIdentificationObservation, QuicObservation, HostDiscoveryObservation } from "../api/types";
+import type { Comparison, Endpoint, Finding, FindingBrief, RemoteProbeRunTask, RunDetail as Detail, ServiceObservation, HttpObservation, UdpObservation, OsIdentificationObservation, QuicObservation, HostDiscoveryObservation } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ConfirmButton, Empty, ErrorNote, Loading, Metric, Note, PageHeader, SeverityBadge, StatusBadge, TagList, useLoad } from "../components/common";
 import { Badge } from "../components/ui/badge";
@@ -238,6 +238,18 @@ export default function RunDetail() {
           { key: "confidence", header: t("service.confidence" as never), values: (r) => [String(r.confidence)], render: (r) => `${Math.round(r.confidence * 100)}%` },
           { key: "status", header: t("col.status"), values: (r) => [r.status], render: (r) => <Badge tone={r.status === "observed" ? "success" : r.status === "probable" ? "warning" : "neutral"}>{r.status}</Badge> },
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("run.serviceNoResults" as never)}</p>}
+      </Card>}
+      {(Boolean((snapshot.http_fingerprinting as { enabled?: boolean } | undefined)?.enabled) || !!run.http_observations?.length) && <Card id="run-http-observations" className="mb-6"><CardHeader><CardTitle>{t("httpFingerprinting.title" as never)}</CardTitle></CardHeader><p className="px-5 pb-3 text-xs text-muted">{t("httpFingerprinting.limits" as never)}</p>
+        {run.http_observations?.length ? <DataTable rows={run.http_observations} rowKey={(r: HttpObservation) => `${r.target}:${r.port}:${r.scheme}`} columns={[
+          { key: "target", header: "Target", render: (r: HttpObservation) => `${r.target}:${r.port}/${r.scheme}` },
+          { key: "status", header: t("col.status"), render: (r: HttpObservation) => `${r.status_code ?? "—"} · ${r.status}` },
+          { key: "http_version", header: "HTTP", render: (r: HttpObservation) => r.http_version ?? "—" },
+          { key: "headers", header: t("httpFingerprinting.headers" as never), render: (r: HttpObservation) => <span className="text-xs">{Object.entries(r.headers).map(([key, value]) => `${key}: ${value}`).join(" · ") || "—"}</span> },
+          { key: "hints", header: t("httpFingerprinting.technologies" as never), render: (r: HttpObservation) => <span className="text-xs">{r.technology_hints.map((hint) => `${hint.name} (${hint.confidence})`).join(" · ") || "—"}</span> },
+          { key: "security", header: t("httpFingerprinting.securityHeaders" as never), render: (r: HttpObservation) => <span className="text-xs">{Object.entries(r.security_headers).filter(([, present]) => present).map(([key]) => key).join(" · ") || "—"}</span> },
+          { key: "timestamp", header: t("httpFingerprinting.observedAt" as never), render: (r: HttpObservation) => new Date(r.observed_at).toLocaleString() },
+          { key: "limitation", header: t("httpFingerprinting.limitations" as never), render: (r: HttpObservation) => r.limitation },
+        ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("httpFingerprinting.noResults" as never)}</p>}
       </Card>}
       {run.os_identification_observations?.length ? <Card id="run-os-identification" className="mb-6"><CardHeader><CardTitle>{t("osIdentification.results" as never)}</CardTitle></CardHeader><CardContent><p className="mb-3 text-sm text-muted">{t("osIdentification.limitation" as never)}</p><DataTable rows={run.os_identification_observations} rowKey={(r: OsIdentificationObservation) => `${r.target}:${r.technique ?? "none"}:${r.product ?? r.status}`} columns={[
         { key: "target", header: t("service.target" as never), render: (r: OsIdentificationObservation) => r.target },

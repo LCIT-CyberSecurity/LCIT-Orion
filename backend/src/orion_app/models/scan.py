@@ -136,6 +136,7 @@ class ScanRun(Base):
     config_snapshot: Mapped[dict] = mapped_column(JsonType)
     mail_security_results: Mapped[list | None] = mapped_column(JsonType)
     service_observations: Mapped[list | None] = mapped_column(JsonType)
+    http_observations: Mapped[list | None] = mapped_column(JsonType)
     udp_observations: Mapped[list | None] = mapped_column(JsonType)
     quic_observations: Mapped[list | None] = mapped_column(JsonType)
     host_discovery_observations: Mapped[list | None] = mapped_column(JsonType)

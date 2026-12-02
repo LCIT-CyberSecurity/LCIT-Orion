@@ -313,6 +313,7 @@ def _target_latest(db: DbSession, target_values: set[str]) -> dict[str, dict]:
     """Return the most recent persisted TLS result whose run actually included the target value."""
     latest: dict[str, tuple[datetime, ScanRun]] = {}
     latest_services: dict[str, tuple[datetime, list[dict]]] = {}
+    latest_http: dict[str, tuple[datetime, list[dict]]] = {}
     latest_udp: dict[str, tuple[datetime, list[dict]]] = {}
     scanned_ports: dict[str, set[str]] = {}
     targets_by_ip: dict[str, set[str]] = {}
@@ -366,6 +367,22 @@ def _target_latest(db: DbSession, target_values: set[str]) -> dict[str, dict]:
                 run_udp.setdefault(value, []).append(observation)
         for value, observations in run_services.items():
             latest_services.setdefault(value, (run.finished_at, observations))
+        run_http: dict[str, list[dict]] = {}
+        for observation in run.http_observations or []:
+            observed_target = str(observation.get("target", ""))
+            matches = {observed_target} if observed_target in target_values else set()
+            observed_address = observation.get("address")
+            if observed_address:
+                try:
+                    address = ipaddress.ip_address(observed_address)
+                    matches.update(targets_by_ip.get(str(address), set()))
+                    matches.update(value for value, network in target_networks if address in network)
+                except ValueError:
+                    pass
+            for value in matches:
+                run_http.setdefault(value, []).append(observation)
+        for value, observations in run_http.items():
+            latest_http.setdefault(value, (run.finished_at, observations))
         for value, observations in run_udp.items():
             latest_udp.setdefault(value, (run.finished_at, observations))
     run_ids = {run.id for _, run in latest.values()}
@@ -381,6 +398,8 @@ def _target_latest(db: DbSession, target_values: set[str]) -> dict[str, dict]:
                                         "scanned_ports": sorted(scanned_ports.get(value, set())),
                                         "services": latest_services.get(value, (None, []))[1],
                                         "service_scan_finished_at": latest_services.get(value, (None, []))[0],
+                                        "http_observations": latest_http.get(value, (None, []))[1],
+                                        "http_scan_finished_at": latest_http.get(value, (None, []))[0],
                                         "udp_observations": latest_udp.get(value, (None, []))[1],
                                         "udp_scan_finished_at": latest_udp.get(value, (None, []))[0]})
         for endpoint in endpoints_by_run.get(run.id, []):
