@@ -16,9 +16,10 @@ def test_parse_nmap_service_xml_marks_observed_and_indeterminate_services():
     <port protocol='tcp' portid='22'><state state='closed'/></port>
     </ports></host></nmaprun>"""
     rows = services.parse_nmap_xml(payload, "192.0.2.5", [443, 8443])
-    assert [(row["port"], row["status"]) for row in rows] == [(443, "observed"), (8443, "indeterminate")]
-    assert rows[0]["product"] == "Example"
-    assert rows[0]["source"] == services.SOURCE
+    assert [(row["port"], row["port_state"], row["status"]) for row in rows] == [
+        (22, "closed", "observed"), (443, "open", "observed"), (8443, "open", "indeterminate")]
+    assert rows[1]["product"] == "Example"
+    assert rows[1]["source"] == services.SOURCE
 
 
 def test_nmap_command_is_fixed_bounded_and_has_no_scripts():

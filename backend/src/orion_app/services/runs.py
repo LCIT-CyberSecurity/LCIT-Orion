@@ -228,7 +228,10 @@ def persist_results(db: DbSession, run: ScanRun, outcome: dict[str, Any], status
     # what the previous scans bring to this report (evolution, renewals, trend, scope): needs this run's rows and end state
     run.scanned_hosts, run.skipped_hosts = outcome.get("scanned_hosts", []), outcome.get("skipped_hosts", [])
     run.mail_security_results = outcome.get("mail_security_results") or None
+    run.host_discovery_observations = outcome.get("host_discovery_observations") or None
     run.service_observations = outcome.get("service_observations") or None
+    run.http_observations = outcome.get("http_observations") or None
+    run.udp_observations = outcome.get("udp_observations") or None
     run.quic_observations = outcome.get("quic_observations") or None
     if run.mail_security_results:
         attach_smtp_observations(run.mail_security_results, model.get("endpoints", []))
@@ -307,6 +310,8 @@ def _format_of(path: Path, run: ScanRun | None = None) -> str:
         return "mail_security_csv"
     if name == "service-identification.csv":
         return "service_csv"
+    if name == "http-fingerprinting.csv":
+        return "http_fingerprinting_csv"
     if name == "quic-results.csv":
         return "quic_csv"
     if name.endswith(".metadata.json"):
