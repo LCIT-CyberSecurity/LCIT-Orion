@@ -2,7 +2,7 @@ import { ArrowLeft, Download, GitCompare, Trash2, XCircle } from "lucide-react";
 import { useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, downloadUrl } from "../api/client";
-import type { Comparison, Endpoint, Finding, FindingBrief, RemoteProbeRunTask, RunDetail as Detail, ServiceObservation, QuicObservation } from "../api/types";
+import type { Comparison, Endpoint, Finding, FindingBrief, RemoteProbeRunTask, RunDetail as Detail, ServiceObservation, QuicObservation, HostDiscoveryObservation } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ConfirmButton, Empty, ErrorNote, Loading, Metric, Note, PageHeader, SeverityBadge, StatusBadge, TagList, useLoad } from "../components/common";
 import { Badge } from "../components/ui/badge";
@@ -251,6 +251,18 @@ export default function RunDetail() {
           { key: "policy", header: t("quic.policy" as never), values: (r) => (r.policy_evaluations ?? []).map((p) => p.policy), render: (r) => <span className="text-xs">{(r.policy_evaluations ?? []).map((p) => `${p.policy}: ${p.checks.map((c) => `${c.control}=${c.status}`).join(", ")}`).join(" · ") || "—"}</span> },
           { key: "observation", header: t("run.tlsCheck"), values: (r) => [r.reason ?? "", r.certificate?.sha256_fingerprint ?? ""], render: (r) => <span className="break-all text-xs">{r.reason ?? r.certificate?.sha256_fingerprint ?? "—"}</span> },
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("run.quicNoResults" as never)}</p>}
+      </Card>}
+      {(Boolean((snapshot.host_discovery as { enabled?: boolean } | undefined)?.enabled) || !!run.host_discovery_observations?.length) && <Card id="run-host-discovery" className="mb-6"><CardHeader><CardTitle>{t("hostDiscovery.title" as never)}</CardTitle></CardHeader>
+        <p className="px-5 pb-3 text-xs text-muted">{t("hostDiscovery.hint" as never)}</p>
+        {run.host_discovery_observations?.length ? <DataTable rows={run.host_discovery_observations} rowKey={(r: HostDiscoveryObservation) => `${r.target}:${r.address ?? "unknown"}:${r.protocol}`} columns={[
+          { key: "target", header: "Target", values: (r) => [r.target, r.address ?? ""], render: (r) => <span>{r.target}{r.address && r.address !== r.target && <small className="ml-1 block text-muted">{r.address}</small>}</span> },
+          { key: "method", header: t("hostDiscovery.method" as never), values: (r) => [r.method, r.protocol], render: (r) => <span>{r.method} · {r.protocol}</span> },
+          { key: "status", header: t("col.status"), values: (r) => [r.status], render: (r) => <Badge tone={r.status === "response" ? "success" : r.status === "error" ? "danger" : "warning"}>{r.status}</Badge> },
+          { key: "source", header: t("hostDiscovery.source" as never), values: (r) => [r.source], render: (r) => r.source },
+          { key: "rtt", header: t("hostDiscovery.rtt" as never), values: (r) => [String(r.rtt_ms ?? "")], render: (r) => r.rtt_ms == null ? "—" : `${r.rtt_ms} ms` },
+          { key: "mac", header: t("hostDiscovery.mac" as never), values: (r) => [r.mac_address ?? ""], render: (r) => r.mac_address ? <code className="text-xs">{r.mac_address}</code> : "—" },
+          { key: "time", header: t("hostDiscovery.observed" as never), values: (r) => [r.observed_at], render: (r) => <span title={r.limitation}>{new Date(r.observed_at).toLocaleString()}</span> },
+        ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("hostDiscovery.none" as never)}</p>}
       </Card>}
       {run.control_type !== "ipsec" && <Card><CardHeader><CardTitle>{t("run.findings")}</CardTitle></CardHeader>
         {run.findings.length ? <DataTable rows={run.findings} rowKey={(f) => f.finding_id} columns={findingColumns(t as never, run.endpoints)} /> : <Empty>—</Empty>}

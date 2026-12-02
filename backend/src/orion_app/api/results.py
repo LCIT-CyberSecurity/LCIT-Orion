@@ -130,6 +130,7 @@ def get_result(run_id: uuid.UUID, request: Request, db: DbSession = Depends(get_
         "mail_security_results": r.mail_security_results or [],
         "service_observations": r.service_observations or [],
         "quic_observations": r.quic_observations or [],
+        "host_discovery_observations": r.host_discovery_observations or [],
         "ssh_observations": [
             {"target": x.target, "port": x.port, "status": x.status, "verdict": x.verdict, "banner": x.banner,
              "algorithms": x.algorithms, "host_keys": x.host_keys, "fingerprints": x.fingerprints, "evidence": x.evidence}

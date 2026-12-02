@@ -51,7 +51,7 @@ class PlanError(ValueError):
 
 def validate_profile_content(content: dict[str, Any]) -> None:
     """Validate with the engine's own parser, so the WebUI accepts exactly what YAML accepts."""
-    allowed = {"scan", "checks", "service_identification"}
+    allowed = {"scan", "checks", "service_identification", "host_discovery"}
     if set(content) - allowed:
         raise PlanError(f"unsupported profile sections: {sorted(set(content) - allowed)}")
     checks = content.get("checks", {})
@@ -74,6 +74,26 @@ def validate_profile_content(content: dict[str, Any]) -> None:
         raise PlanError(str(error)) from error
     if "service_identification" in content:
         validate_service_identification_profile(content["service_identification"])
+    if "host_discovery" in content:
+        validate_host_discovery_profile(content["host_discovery"])
+
+
+def validate_host_discovery_profile(content: Any) -> None:
+    """Validate opt-in, bounded host reachability checks; never accepts arbitrary commands."""
+    keys = {"enabled", "icmp_v4", "icmp_v6", "arp", "ndp", "max_targets", "timeout_seconds", "max_parallelism", "max_duration_seconds"}
+    if not isinstance(content, dict) or set(content) - keys:
+        raise PlanError("host_discovery contains unsupported fields")
+    for key in ("enabled", "icmp_v4", "icmp_v6", "arp", "ndp"):
+        value = content.get(key, False)
+        if not isinstance(value, bool):
+            raise PlanError(f"host_discovery.{key} must be a boolean")
+    if content.get("enabled") and not any(content.get(key, False) for key in ("icmp_v4", "icmp_v6", "arp", "ndp")):
+        raise PlanError("enable at least one host discovery method")
+    for key, low, high, default in (("max_targets", 1, 256, 64), ("timeout_seconds", 1, 5, 2),
+                                    ("max_parallelism", 1, 8, 4), ("max_duration_seconds", 5, 120, 30)):
+        value = content.get(key, default)
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise PlanError(f"host_discovery.{key} must be between {low} and {high}")
 
 
 def validate_service_identification_profile(content: Any) -> None:
@@ -97,7 +117,7 @@ def validate_service_identification_profile(content: Any) -> None:
 
 def validate_generic_profile_content(content: dict[str, Any]) -> None:
     """Validate independent, versioned sections for the currently available engines."""
-    if (not isinstance(content, dict) or not content or set(content) - {"tls", "ipsec", "ssh", "service_identification"}
+    if (not isinstance(content, dict) or not content or set(content) - {"tls", "ipsec", "ssh", "service_identification", "host_discovery"}
             or not set(content).intersection({"tls", "ipsec", "ssh"})):
         raise PlanError("generic profiles may contain tls, ipsec, ssh and service_identification sections")
     if "tls" in content:
@@ -110,6 +130,8 @@ def validate_generic_profile_content(content: dict[str, Any]) -> None:
         validate_ssh_profile({"ssh": content["ssh"]})
     if "service_identification" in content:
         validate_service_identification_profile(content["service_identification"])
+    if "host_discovery" in content:
+        validate_host_discovery_profile(content["host_discovery"])
 
 
 def validate_policy_content(content: dict[str, Any]) -> None:
@@ -207,6 +229,13 @@ def build_snapshot(db: DbSession, definition: ScanDefinition, max_addresses: int
     quic_config = effective_config(quic_profile, definition.quic_enabled) if "tls" in selected else None
     default_ports = scan_cfg.get("ports", "fast")
     service_identification = _service_identification_snapshot(definition, profile_content)
+    host_discovery = copy.deepcopy(profile_content.get("host_discovery") or {"enabled": False})
+    validate_host_discovery_profile(host_discovery)
+    if host_discovery.get("enabled"):
+        host_discovery.setdefault("max_targets", 64)
+        host_discovery.setdefault("timeout_seconds", 2)
+        host_discovery.setdefault("max_parallelism", 4)
+        host_discovery.setdefault("max_duration_seconds", 30)
 
     targets = resolve_targets(db, definition)
     if not targets:
@@ -233,6 +262,8 @@ def build_snapshot(db: DbSession, definition: ScanDefinition, max_addresses: int
     total = sum(address_count(t.value, t.kind) for t in targets)
     if total > max_addresses:
         raise PlanError(f"too many addresses ({total} > {max_addresses})")
+    if host_discovery.get("enabled") and total > host_discovery["max_targets"]:
+        raise PlanError(f"host discovery is limited to {host_discovery['max_targets']} addresses per run")
     by_ports: dict[str, list[str]] = {}
     for target in targets:
         by_ports.setdefault(target.ports or str(default_ports), []).append(target.value)
@@ -282,6 +313,7 @@ def build_snapshot(db: DbSession, definition: ScanDefinition, max_addresses: int
             "control_type": "ipsec", "definition": {"id": str(definition.id), "name": definition.name},
             "profile": {"id": str(definition.profile_id), "version_id": str(profile_version.id), "version": profile_version.version},
             "ike": ike, "scan": scan_cfg, "service_identification": service_identification,
+            "host_discovery": host_discovery,
             "exposure_snapshot": exposures_snapshot,
             "quic": None,
             "passes": [{"targets": sorted(set(probe_targets)), "ports": str(default_ports)}], "policies": policy_bundles["ipsec"],
@@ -321,6 +353,7 @@ def build_snapshot(db: DbSession, definition: ScanDefinition, max_addresses: int
         "checks": checks,
         "mail_security": mail_security,
         "service_identification": service_identification,
+        "host_discovery": host_discovery,
         "quic": quic_config,
         "enabled_controls": selected,
         "ipsec": ({"ike": copy.deepcopy(ipsec_profile["ike"]), "policies": policy_bundles["ipsec"],
@@ -429,6 +462,8 @@ def fingerprint(snapshot: dict[str, Any]) -> str:
         material["mail_security"] = mail_security
     if (snapshot.get("service_identification") or {}).get("enabled"):
         material["service_identification"] = snapshot["service_identification"]
+    if (snapshot.get("host_discovery") or {}).get("enabled"):
+        material["host_discovery"] = snapshot["host_discovery"]
     if snapshot.get("quic"):
         material["quic"] = snapshot["quic"]
     return hashlib.sha256(json.dumps(material, sort_keys=True, default=str).encode()).hexdigest()

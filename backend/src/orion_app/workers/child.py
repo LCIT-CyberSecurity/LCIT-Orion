@@ -19,6 +19,8 @@ from orion_app.services.ipsec import evaluate_policy, probe_targets
 from orion_app.services.planner import job_from_snapshot
 from orion_app.services.quic_scan import scan as scan_quic, write_csv as write_quic_report
 from orion_app.services.multiprotocol_report import finalize_multiprotocol_reports
+from orion_app.services.host_discovery import discover as discover_hosts
+from orion_app.services.host_discovery import write_report as write_host_report
 from orion_app.services.service_identification import identify_services
 from orion_app.services.service_identification import write_report as write_service_report
 from orion_app.services.ssh_audit import audit_target, evaluate_ssh_policy, ssh_security_grade
@@ -272,6 +274,15 @@ def main(argv: list[str]) -> int:
         emit("phase", {"phase": "mail_security", "hosts": config.get("domains", [])})
         from orion_app.services.mail_security import inspect_domains
         return inspect_domains(config.get("domains", []), config, cancel)
+    def scan_hosts_for_snapshot(snapshot: dict):
+        config = snapshot.get("host_discovery") or {}
+        if not config.get("enabled") or cancel.is_set():
+            return [], {"enabled": False}, []
+        emit("phase", {"phase": "host_discovery", "hosts": sorted({t for p in snapshot["passes"] for t in p["targets"]})})
+        observations, metadata = discover_hosts(snapshot["passes"], config, cancel=cancel,
+                                                remote_probe_ids=snapshot.get("remote_probe_ids") or [])
+        files = write_host_report(observations, Path(payload["export_dir"]), payload["run_id"], snapshot["export_formats"])
+        return observations, metadata, files
     def finalize_reports(snapshot: dict, result: dict):
         result["written_files"].extend(finalize_multiprotocol_reports(
             snapshot, result, Path(payload["export_dir"]), payload["run_id"]
@@ -289,6 +300,9 @@ def main(argv: list[str]) -> int:
             "service_observations": service_observations,
             "mail_security_results": scan_mail_for_snapshot(snapshot),
             "written_files": [*written, *service_files], "scanned_hosts": targets, "skipped_hosts": [], "duration_seconds": 0}
+        host_observations, host_metadata, host_files = scan_hosts_for_snapshot(snapshot)
+        result["host_discovery_observations"], result["host_discovery_metadata"] = host_observations, host_metadata
+        result["written_files"].extend(host_files)
         finalize_reports(snapshot, result)
         outcome_path.write_text(json.dumps(result, default=str))
         return 0
@@ -326,6 +340,9 @@ def main(argv: list[str]) -> int:
             "mail_security_results": scan_mail_for_snapshot(snapshot),
             "written_files": [*ike_files, *ssh_files, *service_files], "scanned_hosts": sorted(set(ike_targets + ssh_targets)),
             "skipped_hosts": [], "duration_seconds": 0}
+        host_observations, host_metadata, host_files = scan_hosts_for_snapshot(snapshot)
+        result["host_discovery_observations"], result["host_discovery_metadata"] = host_observations, host_metadata
+        result["written_files"].extend(host_files)
         finalize_reports(snapshot, result)
         outcome_path.write_text(json.dumps(result, default=str))
         return 0
@@ -363,6 +380,8 @@ def main(argv: list[str]) -> int:
                                                        protocol_report_formats(payload["snapshot"])))
         outcome.ssh_observations = observations
     mail_security_results = scan_mail_for_snapshot(payload["snapshot"])
+    host_observations, host_metadata, host_files = scan_hosts_for_snapshot(payload["snapshot"])
+    outcome.written_files.extend(host_files)
     result = {
         "status": outcome.status,
         "report_model": outcome.report_model,
@@ -375,6 +394,8 @@ def main(argv: list[str]) -> int:
         "ssh_observations": getattr(outcome, "ssh_observations", []),
         "service_observations": getattr(outcome, "service_observations", service_observations),
         "quic_observations": getattr(outcome, "quic_observations", quic_observations),
+        "host_discovery_observations": host_observations,
+        "host_discovery_metadata": host_metadata,
     }
     finalize_reports(payload["snapshot"], result)
     outcome_path.write_text(json.dumps(result, default=str))
