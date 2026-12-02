@@ -177,7 +177,9 @@ class RunDetail(Run):
     ssh_observations: list[dict[str, Any]] = Field([], description="Unauthenticated ssh-audit protocol observations, separate from TLS grades.")
     service_observations: list[dict[str, Any]] = Field([], description="Optional bounded Nmap service-identification observations, separate from TLS grades.")
     udp_observations: list[dict[str, Any]] = Field([], description="Optional bounded empty-datagram UDP reachability observations. Silence is open|filtered and indeterminate.")
+    os_identification_observations: list[dict[str, Any]] = Field([], description="Evidence-backed OS/equipment hints derived only from persisted service or SNMPv3 inventory observations.")
     quic_observations: list[dict[str, Any]] = Field([], description="Optional bounded aioquic UDP handshake observations. Silence/timeouts are inconclusive; no TLS grade is inferred.")
+    host_discovery_observations: list[dict[str, Any]] = Field([], description="Optional, bounded ICMP and local-link host reachability observations. Silence does not establish host absence.")
 
 
 class RunPage(BaseModel):

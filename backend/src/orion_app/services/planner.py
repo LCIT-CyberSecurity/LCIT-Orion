@@ -22,6 +22,7 @@ from orion_app.models import (
     DefinitionTarget,
     EndpointExposure,
     NetworkZone,
+    NetworkDevice,
     NetworkZoneTarget,
     PolicyVersion,
     RemoteProbe,
@@ -53,7 +54,7 @@ class PlanError(ValueError):
 
 def validate_profile_content(content: dict[str, Any]) -> None:
     """Validate with the engine's own parser, so the WebUI accepts exactly what YAML accepts."""
-    allowed = {"scan", "checks", "service_identification", "udp_discovery"}
+    allowed = {"scan", "checks", "service_identification", "udp_discovery", "os_identification", "host_discovery"}
     if set(content) - allowed:
         raise PlanError(f"unsupported profile sections: {sorted(set(content) - allowed)}")
     checks = content.get("checks", {})
@@ -81,6 +82,28 @@ def validate_profile_content(content: dict[str, Any]) -> None:
             validate_udp_discovery(content["udp_discovery"])
         except ValueError as error:
             raise PlanError(str(error)) from error
+    if "os_identification" in content:
+        validate_os_identification_profile(content["os_identification"])
+    if "host_discovery" in content:
+        validate_host_discovery_profile(content["host_discovery"])
+
+
+def validate_host_discovery_profile(content: Any) -> None:
+    """Validate opt-in, bounded host reachability checks; never accepts arbitrary commands."""
+    keys = {"enabled", "icmp_v4", "icmp_v6", "arp", "ndp", "max_targets", "timeout_seconds", "max_parallelism", "max_duration_seconds"}
+    if not isinstance(content, dict) or set(content) - keys:
+        raise PlanError("host_discovery contains unsupported fields")
+    for key in ("enabled", "icmp_v4", "icmp_v6", "arp", "ndp"):
+        value = content.get(key, False)
+        if not isinstance(value, bool):
+            raise PlanError(f"host_discovery.{key} must be a boolean")
+    if content.get("enabled") and not any(content.get(key, False) for key in ("icmp_v4", "icmp_v6", "arp", "ndp")):
+        raise PlanError("enable at least one host discovery method")
+    for key, low, high, default in (("max_targets", 1, 256, 64), ("timeout_seconds", 1, 5, 2),
+                                    ("max_parallelism", 1, 8, 4), ("max_duration_seconds", 5, 120, 30)):
+        value = content.get(key, default)
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise PlanError(f"host_discovery.{key} must be between {low} and {high}")
 
 
 def validate_service_identification_profile(content: Any) -> None:
@@ -102,9 +125,20 @@ def validate_service_identification_profile(content: Any) -> None:
             raise PlanError(f"service_identification.{key} must be between {minimum} and {maximum}")
 
 
+def validate_os_identification_profile(content: Any) -> None:
+    """Enable only evidence reuse from bounded Nmap service observations, not raw-socket fingerprinting."""
+    if not isinstance(content, dict) or set(content) - {"enabled", "max_targets"}:
+        raise PlanError("os_identification contains unsupported fields")
+    if not isinstance(content.get("enabled", False), bool):
+        raise PlanError("os_identification.enabled must be a boolean")
+    maximum = content.get("max_targets", 128)
+    if isinstance(maximum, bool) or not isinstance(maximum, int) or not 1 <= maximum <= 256:
+        raise PlanError("os_identification.max_targets must be between 1 and 256")
+
+
 def validate_generic_profile_content(content: dict[str, Any]) -> None:
     """Validate independent, versioned sections for the currently available engines."""
-    if (not isinstance(content, dict) or not content or set(content) - {"tls", "ipsec", "ssh", "service_identification", "udp_discovery"}
+    if (not isinstance(content, dict) or not content or set(content) - {"tls", "ipsec", "ssh", "service_identification", "udp_discovery", "os_identification", "host_discovery"}
             or not set(content).intersection({"tls", "ipsec", "ssh"})):
         raise PlanError("generic profiles may contain tls, ipsec, ssh and service_identification sections")
     if "tls" in content:
@@ -122,6 +156,10 @@ def validate_generic_profile_content(content: dict[str, Any]) -> None:
             validate_udp_discovery(content["udp_discovery"])
         except ValueError as error:
             raise PlanError(str(error)) from error
+    if "os_identification" in content:
+        validate_os_identification_profile(content["os_identification"])
+    if "host_discovery" in content:
+        validate_host_discovery_profile(content["host_discovery"])
 
 
 def validate_policy_content(content: dict[str, Any]) -> None:
@@ -155,6 +193,30 @@ def _service_identification_snapshot(definition: ScanDefinition, profile_content
         "max_parallelism": settings.get("max_parallelism", 5),
         "source": "nmap -sV; selected target scope only",
     }
+
+
+def _existing_os_observations(db: DbSession, targets: list[Target], limit: int) -> list[dict[str, Any]]:
+    """Snapshot only bounded SNMP inventory fields already associated with selected targets."""
+    ids = [target.id for target in targets]
+    if not ids:
+        return []
+    names = {target.id: target.value for target in targets}
+    devices = db.execute(select(NetworkDevice).where(NetworkDevice.target_id.in_(ids))
+                         .order_by(NetworkDevice.target_id, NetworkDevice.id)).scalars().all()
+    rows = []
+    for device in devices:
+        metadata = device.metadata_json or {}
+        descr = metadata.get("sys_descr")
+        object_id = metadata.get("sys_object_id")
+        declared_type = device.device_type if device.provenance == "DECLARED" else None
+        if not (descr or object_id or declared_type):
+            continue
+        rows.append({"target": names[device.target_id], "address": device.ip_address, "name": str(device.name or "")[:160],
+                     "sys_descr": str(descr or "")[:256], "sys_object_id": str(object_id or "")[:128],
+                     "device_type": str(declared_type or "")[:40], "provenance": device.provenance})
+        if len(rows) >= limit:
+            break
+    return rows
 
 
 def resolve_targets(db: DbSession, definition: ScanDefinition) -> list[Target]:
@@ -223,6 +285,16 @@ def build_snapshot(db: DbSession, definition: ScanDefinition, max_addresses: int
         udp_discovery = validate_udp_discovery(copy.deepcopy(profile_content.get("udp_discovery") or {"enabled": False, "ports": []}))
     except ValueError as error:
         raise PlanError(str(error)) from error
+    os_identification = copy.deepcopy(profile_content.get("os_identification") or {"enabled": False})
+    validate_os_identification_profile(os_identification)
+    os_identification.setdefault("max_targets", 128)
+    host_discovery = copy.deepcopy(profile_content.get("host_discovery") or {"enabled": False})
+    validate_host_discovery_profile(host_discovery)
+    if host_discovery.get("enabled"):
+        host_discovery.setdefault("max_targets", 64)
+        host_discovery.setdefault("timeout_seconds", 2)
+        host_discovery.setdefault("max_parallelism", 4)
+        host_discovery.setdefault("max_duration_seconds", 30)
 
     targets = resolve_targets(db, definition)
     if not targets:
@@ -249,6 +321,13 @@ def build_snapshot(db: DbSession, definition: ScanDefinition, max_addresses: int
     total = sum(address_count(t.value, t.kind) for t in targets)
     if total > max_addresses:
         raise PlanError(f"too many addresses ({total} > {max_addresses})")
+    if os_identification.get("enabled") and total > os_identification["max_targets"]:
+        raise PlanError(f"OS identification is limited to {os_identification['max_targets']} addresses per run")
+    os_identification["existing_observations"] = (
+        _existing_os_observations(db, targets, os_identification["max_targets"])
+        if os_identification.get("enabled") else [])
+    if host_discovery.get("enabled") and total > host_discovery["max_targets"]:
+        raise PlanError(f"host discovery is limited to {host_discovery['max_targets']} addresses per run")
     by_ports: dict[str, list[str]] = {}
     for target in targets:
         by_ports.setdefault(target.ports or str(default_ports), []).append(target.value)
@@ -305,6 +384,8 @@ def build_snapshot(db: DbSession, definition: ScanDefinition, max_addresses: int
             "profile": {"id": str(definition.profile_id), "version_id": str(profile_version.id), "version": profile_version.version},
             "ike": ike, "scan": scan_cfg, "service_identification": service_identification, "udp_discovery": udp_discovery,
             "target_zones": zones_by_target,
+            "os_identification": os_identification,
+            "host_discovery": host_discovery,
             "exposure_snapshot": exposures_snapshot,
             "quic": None,
             "passes": [{"targets": sorted(set(probe_targets)), "ports": str(default_ports)}], "policies": policy_bundles["ipsec"],
@@ -346,6 +427,8 @@ def build_snapshot(db: DbSession, definition: ScanDefinition, max_addresses: int
         "service_identification": service_identification,
         "udp_discovery": udp_discovery,
         "target_zones": zones_by_target,
+        "os_identification": os_identification,
+        "host_discovery": host_discovery,
         "quic": quic_config,
         "enabled_controls": selected,
         "ipsec": ({"ike": copy.deepcopy(ipsec_profile["ike"]), "policies": policy_bundles["ipsec"],
@@ -457,6 +540,10 @@ def fingerprint(snapshot: dict[str, Any]) -> str:
     if (snapshot.get("udp_discovery") or {}).get("enabled"):
         material["udp_discovery"] = snapshot["udp_discovery"]
         material["target_zones"] = snapshot.get("target_zones", {})
+    if (snapshot.get("os_identification") or {}).get("enabled"):
+        material["os_identification"] = snapshot["os_identification"]
+    if (snapshot.get("host_discovery") or {}).get("enabled"):
+        material["host_discovery"] = snapshot["host_discovery"]
     if snapshot.get("quic"):
         material["quic"] = snapshot["quic"]
     return hashlib.sha256(json.dumps(material, sort_keys=True, default=str).encode()).hexdigest()

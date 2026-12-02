@@ -185,6 +185,16 @@ def _markdown_sections(snapshot: dict, outcome: dict, status: str) -> str:
         observations = outcome.get("service_observations") or []
         parts += ["## Service identification", "", f"{_result_state(observations, status, response_status=None)} {len(observations)} observation(s) recorded; scan state: {status}.", "",
                   _md_table(("Target", "TCP", "Service", "Product", "Version", "Status"), [(item.get("target"), item.get("port"), item.get("service"), item.get("product"), item.get("version"), item.get("status")) for item in observations]), ""]
+    os_config = snapshot.get("os_identification") or {}
+    if os_config.get("enabled"):
+        from orion_app.services.os_identification import identify
+        targets = sorted({target for item in snapshot.get("passes", []) for target in item.get("targets", [])})
+        observations = identify(outcome.get("service_observations") or [], targets, os_config, enabled=True,
+                                existing_observations=os_config.get("existing_observations") or [])
+        parts += ["## OS and equipment hints", "", "Evidence-backed hints only; no OS fingerprinting or additional probe.", "",
+                  _md_table(("Target", "Family", "Product", "Version", "State", "Confidence", "Technique", "Evidence", "Limitation"),
+                            [(item.get("target"), item.get("family"), item.get("product"), item.get("version"), item.get("status"),
+                              f"{item.get('confidence', 0):.0%}", item.get("technique"), item.get("evidence"), item.get("limitation")) for item in observations]), ""]
     quic_config = snapshot.get("quic")
     if quic_config:
         observations = outcome.get("quic_observations") or []
@@ -239,6 +249,19 @@ def build_sections(snapshot: dict, outcome: dict) -> tuple[list[tuple[str, str]]
     if service:
         links.append(("control-services", "Services"))
         sections.append(service)
+    os_config = snapshot.get("os_identification") or {}
+    if os_config.get("enabled"):
+        from orion_app.services.os_identification import identify
+        targets = sorted({target for item in snapshot.get("passes", []) for target in item.get("targets", [])})
+        observations = identify(outcome.get("service_observations") or [], targets, os_config, enabled=True,
+                                existing_observations=os_config.get("existing_observations") or [])
+        rows = [(item.get("target"), item.get("family"), item.get("product"), item.get("version"), item.get("status"),
+                 f"{item.get('confidence', 0):.0%}", item.get("technique"), item.get("evidence"), item.get("limitation")) for item in observations]
+        section = _section("control-os-identification", "OS and equipment hints",
+                           "Evidence-backed hints only; no OS fingerprinting or additional probe.",
+                           _table(("Target", "Family", "Product", "Version", "State", "Confidence", "Technique", "Evidence", "Limitation"), rows))
+        links.append(("control-os-identification", "OS / equipment hints"))
+        sections.append(section)
     quic = _quic_section(outcome.get("quic_observations") or [], snapshot.get("quic"), status)
     if quic:
         links.append(("control-quic", "QUIC"))
@@ -257,10 +280,11 @@ def build_sections(snapshot: dict, outcome: dict) -> tuple[list[tuple[str, str]]
 def finalize_multiprotocol_reports(snapshot: dict, outcome: dict, export_dir: Path, run_id: str) -> list[str]:
     controls = set(snapshot.get("enabled_controls") or [snapshot.get("control_type", "tls")])
     mail_enabled = bool((snapshot.get("mail_security") or {}).get("enabled"))
+    os_enabled = bool((snapshot.get("os_identification") or {}).get("enabled"))
     service_enabled = bool((snapshot.get("service_identification") or {}).get("enabled"))
     quic_enabled = bool(snapshot.get("quic"))
     udp_enabled = bool((snapshot.get("udp_discovery") or {}).get("enabled"))
-    if len(controls) < 2 and not mail_enabled and not service_enabled and not quic_enabled and not udp_enabled:
+    if len(controls) < 2 and not mail_enabled and not service_enabled and not quic_enabled and not udp_enabled and not os_enabled:
         return []
     links, sections, markdown_sections = build_sections(snapshot, outcome)
     formats = set(snapshot.get("export_formats") or [])

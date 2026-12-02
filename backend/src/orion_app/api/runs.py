@@ -99,6 +99,7 @@ def run_out(r: ScanRun, detail: bool = False) -> dict:
         "mail_security_results": r.mail_security_results or [],
         "service_observations": r.service_observations or [],
         "quic_observations": r.quic_observations or [],
+        "host_discovery_observations": r.host_discovery_observations or [],
         "reports": [{"format": f["format"], "size": f["size"], "sha256": f["sha256"]} for f in (r.report_files or [])],
     }
     if detail:
@@ -147,6 +148,7 @@ def get_run(run_id: uuid.UUID, db: DbSession = Depends(get_db), user: User = Dep
     out["service_observations"] = r.service_observations or []
     out["udp_observations"] = r.udp_observations or []
     out["quic_observations"] = r.quic_observations or []
+    out["host_discovery_observations"] = r.host_discovery_observations or []
     remote_tasks = db.execute(select(RemoteProbeTask).where(RemoteProbeTask.run_id == r.id)
                               .order_by(RemoteProbeTask.created_at, RemoteProbeTask.id)).scalars().all()
     remote_observations = []

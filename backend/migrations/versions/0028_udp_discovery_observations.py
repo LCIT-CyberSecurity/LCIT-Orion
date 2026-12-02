@@ -4,8 +4,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0027_udp_discovery_observations"
-down_revision = "0026_ssh_no_service_status"
+revision = "0028_udp_discovery_observations"
+down_revision = "0027_host_discovery_observations"
 branch_labels = None
 depends_on = None
 JSON = sa.JSON().with_variant(postgresql.JSONB(), "postgresql")

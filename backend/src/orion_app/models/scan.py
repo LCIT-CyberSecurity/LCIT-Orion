@@ -138,6 +138,7 @@ class ScanRun(Base):
     service_observations: Mapped[list | None] = mapped_column(JsonType)
     udp_observations: Mapped[list | None] = mapped_column(JsonType)
     quic_observations: Mapped[list | None] = mapped_column(JsonType)
+    host_discovery_observations: Mapped[list | None] = mapped_column(JsonType)
     policy_versions: Mapped[list] = mapped_column(JsonType, default=list)
     queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
