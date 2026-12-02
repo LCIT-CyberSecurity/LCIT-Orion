@@ -65,6 +65,10 @@ class _HeaderReader:
     def read(self, *args):
         return self.stream.read(*args)
 
+    def flush(self):
+        # The underlying socket stream is unbuffered; there is nothing to flush.
+        pass
+
     def close(self):
         self.stream.close()
 
