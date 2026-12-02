@@ -151,3 +151,8 @@ def test_header_reader_enforces_line_and_total_byte_caps():
         reader.readline()
     with pytest.raises(http_client.HTTPException):
         reader.readline()
+
+
+def test_header_reader_flush_is_safe_for_unbuffered_streams():
+    reader = http._HeaderReader(io.BytesIO())
+    assert reader.flush() is None
