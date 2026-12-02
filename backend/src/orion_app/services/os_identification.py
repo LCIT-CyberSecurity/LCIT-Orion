@@ -51,7 +51,9 @@ def _candidate(row: dict[str, Any], *, source: str = SOURCE, technique: str = "N
         return None
     family, name, found = match
     version_match = VERSION_RE.search(evidence)
-    identified_version = version_match.group(1) if version_match else None
+    # Nmap reports the version in its own field; preserve that explicit evidence
+    # even when the product text contains qualifiers such as "Ubuntu Linux".
+    identified_version = version or (version_match.group(1) if version_match else None)
     confidence = min(confidence, 0.8 if row.get("status") == "observed" else 0.55)
     proxy = bool(PROXY_HINT.search(evidence))
     if proxy:
@@ -100,9 +102,9 @@ def identify(service_observations: list[dict[str, Any]], targets: list[str], set
     results: list[dict[str, Any]] = []
     for target in sorted(allowed_targets):
         candidates = by_target.get(target, [])
-        families = {row["family"] for row in candidates}
+        inferred_families = {row["family"] for row in candidates if row["status"] != "declared"}
         for row in candidates:
-            if len(families) > 1:
+            if row["status"] != "declared" and len(inferred_families) > 1:
                 row["status"] = "ambiguous"
                 row["confidence"] = min(row["confidence"], 0.3)
                 row["limitation"] = "Conflicting service observations remain separate; no host identity is selected."
