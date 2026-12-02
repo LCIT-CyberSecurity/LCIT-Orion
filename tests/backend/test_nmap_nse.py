@@ -1,6 +1,9 @@
 import csv
 import io
+import shutil
+import socket
 import sys
+import threading
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -85,3 +88,54 @@ def test_nse_process_output_timeout_and_cancellation_are_bounded():
     payload, reason = nmap_nse._run_bounded(
         [sys.executable, "-c", "import time; time.sleep(3)"], 1, 8192)
     assert reason == "timeout" and payload == b""
+
+
+def test_real_nmap_nse_runs_only_against_a_loopback_listener():
+    if not shutil.which("nmap"):
+        pytest.skip("Nmap is available in the isolated integration test image")
+
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", 445))
+        listener.listen(4)
+        listener.settimeout(0.2)
+    except OSError as error:
+        listener.close()
+        pytest.skip(f"loopback SMB test port is unavailable: {error}")
+
+    stopping = threading.Event()
+
+    def reject_connections():
+        while not stopping.is_set():
+            try:
+                connection, _ = listener.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            with connection:
+                connection.settimeout(0.2)
+                try:
+                    connection.recv(512)
+                except OSError:
+                    pass
+
+    worker = threading.Thread(target=reject_connections, daemon=True)
+    worker.start()
+    try:
+        rows, metadata = nmap_nse.run(
+            {"127.0.0.1": [445]},
+            {"enabled": True, "scripts": ["smb2-time"], "timeout_seconds": 3,
+             "max_parallelism": 1, "max_duration_seconds": 10},
+        )
+    finally:
+        stopping.set()
+        listener.close()
+        worker.join(timeout=2)
+
+    assert metadata["targets_tested"] == 1
+    observations = [row for row in rows if row.get("target") == "127.0.0.1"]
+    assert observations and all(row["script_id"] == "smb2-time" for row in observations)
+    assert all(row["status"] in {"observed", "unknown"} for row in observations)
+    assert all(row["source"] == nmap_nse.SOURCE for row in observations)
