@@ -9,6 +9,7 @@ from io import StringIO
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
@@ -529,7 +530,7 @@ def export_inventory_services(
     if format == "json":
         payload = {"filters": filters, "total": result["pagination"]["total"], "truncated": truncated,
                    "limit": MAX_INVENTORY_EXPORT_ROWS, "items": result["items"]}
-        return Response(content=json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+        return Response(content=json.dumps(jsonable_encoder(payload), ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                         media_type="application/json", headers={**headers, "Content-Disposition": 'attachment; filename="observed-inventory.json"'})
 
     output = StringIO(newline="")

@@ -58,6 +58,7 @@ def test_observed_service_catalog_filters_paginates_and_keeps_indeterminate_stat
                                     "protocol": "tcp", "os": "debian", "technology": "nginx", "status": "observed"})
         assert exported_json.status_code == 200 and exported_json.json()["total"] == 1
         assert exported_json.json()["items"][0]["run_id"] == str(run_id)
+        assert isinstance(exported_json.json()["items"][0]["observed_at"], str)
         assert exported_json.json()["filters"]["protocol"] == "tcp"
         assert exported_json.json()["filters"]["os"] == "debian"
         assert exported_json.json()["filters"]["technology"] == "nginx"
