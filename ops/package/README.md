@@ -34,13 +34,14 @@ sudo install -o root -g orion-probe -m 0640 \
 sudoedit /etc/orion-probe/config.json
 sudo install -o orion-probe -g orion-probe -m 0644 tls.crt /etc/orion-probe/tls.crt
 sudo install -o orion-probe -g orion-probe -m 0600 tls.key /etc/orion-probe/tls.key
+sudo install -o orion-probe -g orion-probe -m 0644 orion-client-ca.pem /etc/orion-probe/orion-client-ca.pem
 sudo systemctl enable --now orion-probe.service
 sudo systemctl status orion-probe.service
 ```
 
 Replace the example pairing hash and expiry with an expiring, random, one-time
 code hash and timestamp. The example is intentionally not a runnable credential
-configuration. Preserve `/var/lib/orion-probe` during package removal or
+configuration. `orion-client-ca.pem` must contain the internal CA that issues Orion's client certificate. The service refuses TLS connections without a client certificate chaining to this CA, including during pairing. Keep the central client private key only on Orion. Preserve `/var/lib/orion-probe` during package removal or
 upgrade; maintainer scripts never delete it.
 
 The package can be structurally built and inspected with `dpkg-deb`. A real

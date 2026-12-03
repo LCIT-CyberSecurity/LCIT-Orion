@@ -62,6 +62,7 @@ A reviewer who did not implement the package or provision the VM should verify:
 
 - Image provenance and checksum; VM network isolation, egress rules, access control, resource limits and destruction evidence.
 - Package checksum/provenance, unit privilege settings, account ownership, filesystem modes, capabilities and writable paths.
+- mTLS: the probe refuses TLS clients without a certificate or with a chain outside the configured internal CA; Orion presents its centrally provisioned client identity and still checks the registered probe certificate.
 - No secrets in package, process arguments, logs, artifacts or Jira evidence.
 - Install/start/stop/restart/purge behavior and the rollback procedure.
 - Network activity is bounded to the approved synthetic target; no production path is reachable.
