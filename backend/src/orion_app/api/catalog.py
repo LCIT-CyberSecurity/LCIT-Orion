@@ -9,6 +9,7 @@ from io import StringIO
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
@@ -495,6 +496,59 @@ def _safe_csv_cell(value: str) -> str:
     if value.lstrip().lstrip("\x00\ufeff")[:1] in ("=", "+", "-", "@"):
         return "'" + value
     return value
+
+
+MAX_INVENTORY_EXPORT_ROWS = 1000
+
+
+@router.get("/inventory/services/export")
+def export_inventory_services(
+    format: Literal["csv", "json"] = "csv",
+    q: str = Query(default="", max_length=120),
+    protocol: Literal["tcp", "udp"] | None = None,
+    port: int | None = Query(default=None, ge=1, le=65535),
+    target_id: uuid.UUID | None = None,
+    os: str = Query(default="", max_length=80),
+    technology: str = Query(default="", max_length=80),
+    status: Literal["observed", "filtered", "unknown"] | None = None,
+    si_id: uuid.UUID | None = None,
+    zone_id: uuid.UUID | None = None,
+    db: DbSession = Depends(get_db), _: User = Depends(reader),
+) -> Response:
+    """Export only the bounded projection of stored TCP/UDP service observations."""
+    filters = {"q": q, "protocol": protocol, "port": port, "target_id": str(target_id) if target_id else None,
+               "os": os, "technology": technology, "status": status,
+               "si_id": str(si_id) if si_id else None, "zone_id": str(zone_id) if zone_id else None}
+    result = list_inventory_services(
+        db, q=q, protocol=protocol, port=port, target_id=target_id,
+        os_query=os, technology_query=technology, status=status, si_id=si_id, zone_id=zone_id,
+        limit=MAX_INVENTORY_EXPORT_ROWS, offset=0,
+    )
+    truncated = result["pagination"]["catalog_truncated"] or result["pagination"]["total"] > MAX_INVENTORY_EXPORT_ROWS
+    headers = {"X-Orion-Export-Total": str(result["pagination"]["total"]),
+               "X-Orion-Export-Truncated": "true" if truncated else "false"}
+    if format == "json":
+        payload = {"filters": filters, "total": result["pagination"]["total"], "truncated": truncated,
+                   "limit": MAX_INVENTORY_EXPORT_ROWS, "items": result["items"]}
+        return Response(content=json.dumps(jsonable_encoder(payload), ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                        media_type="application/json", headers={**headers, "Content-Disposition": 'attachment; filename="observed-inventory.json"'})
+
+    output = StringIO(newline="")
+    writer = csv.writer(output, dialect="excel", lineterminator="\r\n")
+    writer.writerow(["asset_id", "asset_kind", "asset_name", "run_id", "aliases_json", "protocol", "port",
+                     "value_json", "status", "source", "origin", "probe_ids_json", "observed_at", "confidence",
+                     "method", "identity_ambiguous", "coverage"])
+    for row in result["items"]:
+        values = [row["asset_id"], row["asset_kind"], row["asset_name"], row.get("run_id"),
+                  json.dumps(row["aliases"], ensure_ascii=False, separators=(",", ":")), row["protocol"], row["port"],
+                  json.dumps(row["value"], ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                  row["status"], row["source"], row["origin"],
+                  json.dumps(row["probe_ids"], ensure_ascii=False, separators=(",", ":")),
+                  row["observed_at"].isoformat() if row["observed_at"] else None, row["confidence"], row["method"],
+                  row["identity_ambiguous"], row["coverage"]]
+        writer.writerow([_safe_csv_cell(str(value)) if value is not None else "" for value in values])
+    return Response(content=output.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={**headers, "Content-Disposition": 'attachment; filename="observed-inventory.csv"'})
 
 
 @router.get("/targets-export")

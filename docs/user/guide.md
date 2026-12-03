@@ -28,6 +28,9 @@ Everyone signed in can read shared results; only an object's owner (or an operat
    link to their existing target and scan views; rows without those identifiers remain unlinked. Filters do not start a scan; filtered or
    missing observations do not establish that a service is absent. A partial-source notice is shown when the
    underlying inventory observation cap is reached.
+   CSV and JSON exports use the current text/protocol/port filters and are bounded to 1,000 observations. JSON includes
+   the filter values and truncation state; CSV reports the total and truncation state in `X-Orion-Export-Total` and
+   `X-Orion-Export-Truncated` headers. CSV formula-leading text is neutralized.
    Use the eye action on a target row for its technical details, aliases, groups, zones and bounded observations.
    Ambiguous identities, unknown confidence and incomplete evidence remain explicit; the dialog links to scan history
    for existing run evidence and does not merge records by address or expose target descriptions.

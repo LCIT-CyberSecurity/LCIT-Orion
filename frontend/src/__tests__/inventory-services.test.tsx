@@ -33,6 +33,7 @@ describe("observed service catalog", () => {
     await screen.findByText(/nginx/);
     expect(screen.getByText(/TCP\/443 · nginx 1\.27/)).toBeInTheDocument();
     expect(screen.getByText(/result set is partial/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "CSV" })).toHaveAttribute("href", "/api/inventory/services/export?q=&protocol=&os=&technology=&status=&si_id=&zone_id=&format=csv");
     expect(screen.getByRole("link", { name: "web.example.org" })).toHaveAttribute("href", "/targets?target=target-1");
     expect(screen.getByRole("link", { name: "Open scan" })).toHaveAttribute("href", "/scans/run-1");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));

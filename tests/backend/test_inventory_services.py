@@ -17,7 +17,7 @@ engine = create_engine(os.environ["ORION_DATABASE_URL"])
 
 def test_observed_service_catalog_filters_paginates_and_keeps_indeterminate_state(user):
     value = f"service-catalog-{uuid.uuid4().hex[:10]}.example.org"
-    created = user.post("/api/targets", json={"name": "Catalog fixture", "value": value, "ports": "443,8443"})
+    created = user.post("/api/targets", json={"name": "=1+1", "value": value, "ports": "443,8443"})
     assert created.status_code == 201, created.text
     target_id = created.json()["id"]
     run_id = None
@@ -54,7 +54,21 @@ def test_observed_service_catalog_filters_paginates_and_keeps_indeterminate_stat
         assert user.get("/api/inventory/services", params={"status": "failed"}).status_code == 422
         assert user.get("/api/inventory/services", params={"port": 0}).status_code == 422
         assert user.get("/api/inventory/services", params={"protocol": "icmp"}).status_code == 422
+        exported_json = user.get("/api/inventory/services/export", params={"format": "json", "target_id": target_id,
+                                    "protocol": "tcp", "os": "debian", "technology": "nginx", "status": "observed"})
+        assert exported_json.status_code == 200 and exported_json.json()["total"] == 1
+        assert exported_json.json()["items"][0]["run_id"] == str(run_id)
+        assert isinstance(exported_json.json()["items"][0]["observed_at"], str)
+        assert exported_json.json()["filters"]["protocol"] == "tcp"
+        assert exported_json.json()["filters"]["os"] == "debian"
+        assert exported_json.json()["filters"]["technology"] == "nginx"
+        assert exported_json.json()["filters"]["status"] == "observed"
+        exported_csv = user.get("/api/inventory/services/export", params={"format": "csv", "target_id": target_id})
+        assert exported_csv.status_code == 200 and exported_csv.headers["x-orion-export-truncated"] == "false"
+        assert "'=1+1" in exported_csv.text
+        assert user.get("/api/inventory/services/export", params={"format": "xml"}).status_code == 422
         assert httpx.get(f"{API}/api/inventory/services").status_code == 401
+        assert httpx.get(f"{API}/api/inventory/services/export").status_code == 401
     finally:
         if run_id:
             with DbSession(engine) as db:

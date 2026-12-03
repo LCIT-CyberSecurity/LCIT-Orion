@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Download } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { InventoryServicesPage, MapZone, SI } from "../api/types";
@@ -38,6 +39,8 @@ export function InventoryServices() {
   } }), [search, protocol, port, os, technology, status, siId, zoneId, offset]);
   const data = result.data;
   const pages = Math.max(1, Math.ceil((data?.pagination.total ?? 0) / PAGE));
+  const exportParams = new URLSearchParams({ q: search, protocol, ...(port ? { port } : {}), os, technology,
+    status, si_id: siId, zone_id: zoneId });
   return <section aria-label={t("inventory.services.title" as never)}>
     <div className="mb-3 flex flex-wrap items-end gap-3">
       <label className="field"><span className="field-label">{t("inventory.services.search" as never)}</span><Input value={query} maxLength={120} onChange={(event) => setQuery(event.target.value)} /></label>
@@ -49,6 +52,8 @@ export function InventoryServices() {
       <label className="field"><span className="field-label">{t("inventory.search.system" as never)}</span><Select value={siId} onChange={(event) => setSiId(event.target.value)}><option value="">{t("inventory.services.all" as never)}</option>{systems.data?.map((system) => <option value={system.id} key={system.id}>{system.name}</option>)}</Select></label>
       <label className="field"><span className="field-label">{t("inventory.search.zone" as never)}</span><Select value={zoneId} onChange={(event) => setZoneId(event.target.value)}><option value="">{t("inventory.services.all" as never)}</option>{zones.data?.map((zone) => <option value={zone.id} key={zone.id}>{zone.name}</option>)}</Select></label>
       <span className="ml-auto text-sm" aria-live="polite">{t("inventory.services.count", { total: data?.pagination.total ?? 0 })}</span>
+      <Button asChild size="sm" variant="outline"><a href={`/api/inventory/services/export?${exportParams}&format=csv`}><Download size={15} />CSV</a></Button>
+      <Button asChild size="sm" variant="outline"><a href={`/api/inventory/services/export?${exportParams}&format=json`}><Download size={15} />JSON</a></Button>
     </div>
     {data?.pagination.catalog_truncated && <p className="mb-3 text-sm text-warning" role="status">{t("inventory.services.truncated" as never)}</p>}
     {result.error && <p role="alert" className="mb-3 text-sm text-danger">{String(result.error)}</p>}
