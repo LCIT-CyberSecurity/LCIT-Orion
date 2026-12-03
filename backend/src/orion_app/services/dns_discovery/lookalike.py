@@ -33,6 +33,7 @@ _CONFUSABLES = {
 _DEFAULT_TLDS = ("com", "net", "org", "io")
 MAX_TLDS = 20
 MAX_CANDIDATES = 200
+MAX_RDAP_PER_RUN = 5
 
 
 async def _bounded_call(function, argument: str, timeout: float) -> Any:
@@ -124,8 +125,8 @@ async def observe_candidates(candidates: list[dict[str, Any]], *, lookup: Lookup
     """Make bounded DNS observations and optional injected CT/RDAP lookups; callers gate this on an enabled monitor."""
     if len(candidates) > MAX_CANDIDATES or not 1 <= concurrency <= 10 or not 1 <= timeout_seconds <= 10:
         raise DiscoveryError("Lookalike observation exceeds the configured limits")
-    if max_ct < 0 or max_ct > 5 or max_rdap < 0 or max_rdap > 10:
-        raise DiscoveryError("CT and RDAP lookups are limited to five and ten candidates per run")
+    if max_ct < 0 or max_ct > 5 or max_rdap < 0 or max_rdap > MAX_RDAP_PER_RUN:
+        raise DiscoveryError("CT lookups are limited to five and RDAP lookups to five candidates per run")
     lookup = lookup or DnsLookup(timeout=timeout_seconds, concurrency=concurrency, cache_size=MAX_CANDIDATES * 6)
     semaphore = asyncio.Semaphore(concurrency)
     ct_candidates = {c["domain"] for c in sorted(candidates, key=lambda x: (-float(x.get("score", 0)), x["domain"]))[:max_ct]} if ct_fetch else set()
@@ -202,7 +203,7 @@ async def observe_candidates(candidates: list[dict[str, Any]], *, lookup: Lookup
 
 
 async def run_monitor(domain: str, options: dict[str, Any], *, lookup: Lookup | None = None, ct_fetch=None,
-                      should_stop=lambda: False) -> dict[str, Any]:
+                      rdap_fetch=None, should_stop=lambda: False) -> dict[str, Any]:
     """Run one bounded observation pass. The caller must re-check that the monitor is still enabled."""
     canonical = _ascii_domain(domain)
     candidates = generate_candidates(canonical, tlds=options.get("tlds", []),
@@ -226,9 +227,9 @@ async def run_monitor(domain: str, options: dict[str, Any], *, lookup: Lookup | 
     observations = await observe_candidates(
         candidates, lookup=lookup,
         ct_fetch=ct_fetch if options.get("ct_enabled", False) else None,
-        rdap_fetch=None,  # no provider is configured; report RDAP as not checked, never infer registration
+        rdap_fetch=rdap_fetch if options.get("rdap_enabled", False) else None,
         max_ct=int(options.get("max_ct", 5)) if options.get("ct_enabled", False) else 0,
-        max_rdap=0,
+        max_rdap=int(options.get("max_rdap", 0)) if options.get("rdap_enabled", False) else 0,
         concurrency=min(10, int(options.get("concurrency", 5))),
         timeout_seconds=min(10, int(options.get("timeout_seconds", 3))),
         wildcard_records=wildcard_records,
@@ -237,6 +238,7 @@ async def run_monitor(domain: str, options: dict[str, Any], *, lookup: Lookup | 
     return {
         "domain": canonical, "monitor_version": 1, "generated": len(candidates), "observations": observations,
         "queries": getattr(lookup, "queries", 0), "completed_at": datetime.now(UTC).isoformat(),
-        "sources": {"dns": True, "ct": bool(options.get("ct_enabled", False) and ct_fetch), "rdap": False},
-        "partial": any(o.get("dns_status") == "inconclusive" or o.get("ct_status") == "error" or o.get("status") == "cancelled" for o in observations),
+        "sources": {"dns": True, "ct": bool(options.get("ct_enabled", False) and ct_fetch),
+                    "rdap": bool(options.get("rdap_enabled", False) and rdap_fetch and options.get("max_rdap", 0))},
+        "partial": any(o.get("dns_status") == "inconclusive" or o.get("ct_status") == "error" or o.get("rdap_status") == "error" or o.get("status") == "cancelled" for o in observations),
     }

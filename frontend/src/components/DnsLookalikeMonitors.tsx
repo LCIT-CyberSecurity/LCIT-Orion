@@ -11,7 +11,7 @@ import { useI18n } from "../i18n";
 
 type Monitor = { id: string; domain: string; enabled: boolean; deleted: boolean; options: Record<string, unknown>; schedule: { kind: string; params: Record<string, unknown>; timezone: string } | null; history: { id: string; status: string; created_at: string; finished_at: string | null; error: string; observations: number; new: number; changed: number }[] };
 type Observation = { domain: string; status: string; dns_status: string; ct_status: string; rdap_status: string; change?: string; score?: number; wildcard?: boolean; records?: Record<string, string[]>; note?: string };
-const defaults: { authorized: boolean; enabled: boolean; tlds: string; exclusions: string; max_candidates: number; min_score: number; concurrency: number; timeout_seconds: number; ct_enabled: boolean; max_ct: number; notifications_enabled: boolean; schedule_kind: string; schedule_params: Record<string, string | number>; timezone: string } = { authorized: false, enabled: false, tlds: "com,net,org,io", exclusions: "", max_candidates: 50, min_score: 0, concurrency: 5, timeout_seconds: 3, ct_enabled: false, max_ct: 5, notifications_enabled: false, schedule_kind: "daily", schedule_params: { time: "03:00" }, timezone: "UTC" };
+const defaults: { authorized: boolean; enabled: boolean; tlds: string; exclusions: string; max_candidates: number; min_score: number; concurrency: number; timeout_seconds: number; ct_enabled: boolean; max_ct: number; rdap_enabled: boolean; max_rdap: number; notifications_enabled: boolean; schedule_kind: string; schedule_params: Record<string, string | number>; timezone: string } = { authorized: false, enabled: false, tlds: "com,net,org,io", exclusions: "", max_candidates: 50, min_score: 0, concurrency: 5, timeout_seconds: 3, ct_enabled: false, max_ct: 5, rdap_enabled: false, max_rdap: 1, notifications_enabled: false, schedule_kind: "daily", schedule_params: { time: "03:00" }, timezone: "UTC" };
 
 export function DnsLookalikeMonitors() {
   const { t } = useI18n();
@@ -33,7 +33,7 @@ export function DnsLookalikeMonitors() {
       tlds: String(values.tlds ?? "").split(/[\s,;]+/).filter(Boolean),
       exclusions: (Array.isArray(values.exclusions) ? values.exclusions : String(values.exclusions ?? "").split(/[\s,;]+/)).filter(Boolean),
       max_candidates: Number(values.max_candidates ?? 50), min_score: Number(values.min_score ?? 0), concurrency: Number(values.concurrency ?? 5), timeout_seconds: Number(values.timeout_seconds ?? 3),
-      ct_enabled: Boolean(values.ct_enabled), max_ct: Number(values.max_ct ?? 5), notifications_enabled: Boolean(values.notifications_enabled),
+      ct_enabled: Boolean(values.ct_enabled), max_ct: Number(values.max_ct ?? 5), rdap_enabled: Boolean(values.rdap_enabled), max_rdap: Number(values.max_rdap ?? 1), notifications_enabled: Boolean(values.notifications_enabled),
       schedule_kind: String(values.schedule_kind ?? "daily"), schedule_params: values.schedule_params ?? { time: "03:00" }, timezone: String(values.timezone ?? "UTC"),
     };
   };
@@ -44,7 +44,7 @@ export function DnsLookalikeMonitors() {
   function edit(row: Monitor) { const o = row.options; setEditing(row); setForm({ ...defaults, authorized: true, enabled: row.enabled, domain: row.domain,
     tlds: Array.isArray(o.tlds) ? o.tlds.join(", ") : "", exclusions: Array.isArray(o.exclusions) ? o.exclusions.join("\n") : "",
     max_candidates: Number(o.max_candidates ?? 50), min_score: Number(o.min_score ?? 0), concurrency: Number(o.concurrency ?? 5), timeout_seconds: Number(o.timeout_seconds ?? 3),
-    ct_enabled: Boolean(o.ct_enabled), max_ct: Number(o.max_ct ?? 5), notifications_enabled: Boolean(o.notifications_enabled),
+    ct_enabled: Boolean(o.ct_enabled), max_ct: Number(o.max_ct ?? 5), rdap_enabled: Boolean(o.rdap_enabled), max_rdap: Number(o.max_rdap ?? 1), notifications_enabled: Boolean(o.notifications_enabled),
     schedule_kind: String(o.schedule_kind ?? "daily"), schedule_params: (o.schedule_params as Record<string, string | number>) ?? { time: "03:00" }, timezone: String(o.timezone ?? "UTC") }); }
 
   return <div className="space-y-4">
@@ -57,11 +57,13 @@ export function DnsLookalikeMonitors() {
         <Field label={t("lookalike.exclusions")}><Textarea rows={2} value={form.exclusions} onChange={(e) => setForm({ ...form, exclusions: e.target.value })} /></Field>
         <Field label={t("lookalike.limits")}><div className="flex gap-2"><Input aria-label={t("lookalike.maxCandidates")} type="number" min={1} max={200} value={form.max_candidates} onChange={(e) => setForm({ ...form, max_candidates: Number(e.target.value) })} /><Input aria-label={t("lookalike.concurrency")} type="number" min={1} max={10} value={form.concurrency} onChange={(e) => setForm({ ...form, concurrency: Number(e.target.value) })} /></div></Field>
         <Field label={t("lookalike.threshold")}><Input type="number" min={0} max={1} step={0.05} value={form.min_score} onChange={(e) => setForm({ ...form, min_score: Number(e.target.value) })} /></Field>
+        {form.rdap_enabled && <Field label={t("lookalike.maxRdap")}><Input aria-label={t("lookalike.maxRdap")} type="number" min={0} max={5} value={form.max_rdap} onChange={(e) => setForm({ ...form, max_rdap: Number(e.target.value) })} /></Field>}
         <Field label={t("lookalike.frequency")}><Select value={form.schedule_kind} onChange={(e) => setForm({ ...form, schedule_kind: e.target.value, schedule_params: e.target.value === "weekly" ? { time: "03:00", weekday: 0 } : e.target.value === "monthly" ? { time: "03:00", day: 1 } : { time: "03:00" } })}><option value="daily">{t("sched.daily")}</option><option value="weekly">{t("sched.weekly")}</option><option value="monthly">{t("sched.monthly")}</option></Select></Field>
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
         <label className="flex items-center gap-2"><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />{t("lookalike.activateNow")}</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={form.ct_enabled} onChange={(e) => setForm({ ...form, ct_enabled: e.target.checked })} />{t("lookalike.ct")}</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={form.rdap_enabled} onChange={(e) => setForm({ ...form, rdap_enabled: e.target.checked })} />{t("lookalike.rdap")}</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={form.notifications_enabled} onChange={(e) => setForm({ ...form, notifications_enabled: e.target.checked })} />{t("lookalike.notifications")}</label>
       </div>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={form.authorized} onChange={(e) => setForm({ ...form, authorized: e.target.checked })} />{t("lookalike.authorize")}</label>
