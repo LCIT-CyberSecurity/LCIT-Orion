@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, within } from "../test-utils";
+import { cleanup, fireEvent, render, screen, within } from "../test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { I18nProvider } from "../i18n";
@@ -56,6 +56,28 @@ describe("scan findings recommendations", () => {
     expect(within(table!).getByText("Disable CBC cipher suites and allow only approved AEAD suites.")).toBeInTheDocument();
     expect(within(table!).getByText("No recommendation documented")).toBeInTheDocument();
     expect(within(table!).getByText("TLS 1.2 CBC suite negotiated")).toBeInTheDocument();
+  });
+
+  it("searches only the current run's central result rows and keeps matching evidence intact", async () => {
+    const api = (await import("../api/client")).api as ReturnType<typeof vi.fn>;
+    render(<I18nProvider initial="en"><MemoryRouter initialEntries={["/scans/r1"]}><Routes>
+      <Route path="/scans/:id" element={<RunDetail />} />
+    </Routes></MemoryRouter></I18nProvider>);
+
+    const search = await screen.findByRole("searchbox", { name: "Search this scan’s results" });
+    const callsBeforeSearch = api.mock.calls.length;
+    fireEvent.change(search, { target: { value: "cBc" } });
+
+    expect(await screen.findByText("TLS 1.2 CBC suite negotiated")).toBeInTheDocument();
+    expect(screen.getByText("Disable CBC cipher suites and allow only approved AEAD suites.")).toBeInTheDocument();
+    expect(screen.queryByText("untrusted:443")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("1 of 4 result rows");
+    expect(api).toHaveBeenCalledTimes(callsBeforeSearch);
+
+    fireEvent.change(search, { target: { value: "no such result" } });
+    expect(await screen.findByText("No result rows match this search.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear results search" }));
+    expect(await screen.findAllByText("untrusted:443")).toHaveLength(2);
   });
 
   it("keeps remote host observations distinct and shows their probe and zone", async () => {

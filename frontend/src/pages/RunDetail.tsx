@@ -1,4 +1,4 @@
-import { ArrowLeft, Download, GitCompare, Trash2, XCircle } from "lucide-react";
+import { ArrowLeft, Download, GitCompare, Search, Trash2, X, XCircle } from "lucide-react";
 import { useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, downloadUrl } from "../api/client";
@@ -113,6 +113,7 @@ export default function RunDetail() {
   // (link, new tab) has no previous entry in the application, so it goes to the scan history instead of leaving it.
   const goBack = () => (location.key === "default" ? navigate("/scans?tab=history") : navigate(-1));
   const [byHost, setByHost] = useState(false);
+  const [resultSearch, setResultSearch] = useState("");
   const [params] = useSearchParams();
   const withRun = params.get("compare") ?? undefined;   // set by the dashboard evolution card: compare with that scan instead of the previous one
   const [cmp, setCmp] = useState(!!withRun);
@@ -122,7 +123,38 @@ export default function RunDetail() {
   if (!run) return <Loading />;
   const active = run.status === "queued" || run.status === "running";
   const s = run.summary;
-  const tlsCheckRows = run.endpoints.flatMap((e) => (e.tls_checks ?? []).map((check) => ({ endpoint: endpointLabel(e), check })));
+  const searchTerm = resultSearch.trim().toLocaleLowerCase();
+  const matchingRows = <T,>(rows: T[] | undefined): T[] => {
+    const values = rows ?? [];
+    if (!searchTerm) return values;
+    return values.filter((row) => JSON.stringify(row).toLocaleLowerCase().includes(searchTerm));
+  };
+  // Keep each matching row intact so its full evidence and provenance remain visible.
+  const endpoints = matchingRows(run.endpoints);
+  const tlsCheckRows = matchingRows(run.endpoints.flatMap((e) => (e.tls_checks ?? []).map((check) => ({ endpoint: endpointLabel(e), check }))));
+  const findings = matchingRows(run.findings);
+  const ipsecObservations = matchingRows(run.ipsec_observations);
+  const sshObservations = matchingRows(run.ssh_observations);
+  const serviceObservations = matchingRows(run.service_observations);
+  const httpObservations = matchingRows(run.http_observations);
+  const osObservations = matchingRows(run.os_identification_observations);
+  const quicObservations = matchingRows(run.quic_observations);
+  const udpObservations = matchingRows(run.udp_observations);
+  // Host-discovery rows have their own existing view; leave probe observations untouched by this search.
+  const hostDiscoveryObservations = run.host_discovery_observations ?? [];
+  const mailResults = (run.mail_security_results ?? []).flatMap((domain) => {
+    if (!searchTerm || JSON.stringify(domain).toLocaleLowerCase().includes(searchTerm)) return [domain];
+    const checks = matchingRows(domain.checks);
+    return checks.length ? [{ ...domain, checks }] : [];
+  });
+  const resultCount = endpoints.length + tlsCheckRows.length + findings.length + ipsecObservations.length + sshObservations.length
+    + serviceObservations.length + httpObservations.length + osObservations.length + quicObservations.length
+    + udpObservations.length + mailResults.reduce((total, domain) => total + domain.checks.length, 0);
+  const originalResultCount = run.endpoints.length + run.endpoints.reduce((total, endpoint) => total + (endpoint.tls_checks?.length ?? 0), 0)
+    + run.findings.length + (run.ipsec_observations?.length ?? 0) + (run.ssh_observations?.length ?? 0)
+    + (run.service_observations?.length ?? 0) + (run.http_observations?.length ?? 0) + (run.os_identification_observations?.length ?? 0)
+    + (run.quic_observations?.length ?? 0) + (run.udp_observations?.length ?? 0)
+    + (run.mail_security_results ?? []).reduce((total, domain) => total + domain.checks.length, 0);
   const snapshot = run.config_snapshot ?? {};
   const snapshotControls = snapshot.enabled_controls;
   const legacyControls = run.control_type === "multi"
@@ -143,6 +175,17 @@ export default function RunDetail() {
         </>
       } />
       <ErrorNote error={error} />
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <label className="flex min-w-64 flex-1 items-center gap-2 rounded-md border border-hairline px-3 py-2">
+          <Search className="size-4 text-muted" aria-hidden="true" />
+          <span className="sr-only">{t("run.resultsSearch" as never)}</span>
+          <input type="search" className="min-w-0 flex-1 border-0 bg-transparent outline-none" value={resultSearch}
+            onChange={(event) => setResultSearch(event.target.value)} placeholder={t("run.resultsSearch" as never)} />
+          {resultSearch && <button type="button" className="rounded p-1" aria-label={t("run.clearResultsSearch" as never)} onClick={() => setResultSearch("")}><X className="size-4" /></button>}
+        </label>
+        <span className="text-sm text-muted" role="status" aria-live="polite">{t("run.resultsSearchCount" as never, { shown: resultCount, total: originalResultCount })}</span>
+      </div>
+      {searchTerm && resultCount === 0 && <p role="status" className="mb-6 rounded-lg border border-dashed p-4 text-sm">{t("run.resultsSearchEmpty" as never)}</p>}
       {active && <ScanProgress run={run} />}
       {run.exclusions && run.exclusions.entries.length > 0 && (
         <details className="mb-4 rounded-sm border border-hairline p-3 text-sm"><summary className="cursor-pointer">{t("excl.run", { n: run.exclusions.entries.length })}{run.exclusions.removed_targets.length ? ` — ${t("excl.removed", { list: run.exclusions.removed_targets.join(", ") })}` : ""}</summary>
@@ -194,9 +237,9 @@ export default function RunDetail() {
             <button type="button" aria-pressed={!byHost} className={!byHost ? "active" : ""} onClick={() => setByHost(false)}>{t("run.allEndpoints")}</button>
           </div>
         </CardHeader>
-        {run.endpoints.length ? (byHost ? <GroupedEndpoints rows={run.endpoints} columns={endpointColumns(t as never)} /> : <DataTable rows={run.endpoints} rowKey={(e) => e.endpoint_id} columns={endpointColumns(t as never)} />) : <Empty>—</Empty>}
+        {endpoints.length ? (byHost ? <GroupedEndpoints rows={endpoints} columns={endpointColumns(t as never)} /> : <DataTable rows={endpoints} rowKey={(e) => e.endpoint_id} columns={endpointColumns(t as never)} />) : <Empty>—</Empty>}
       </Card>}
-      {run.control_type !== "ipsec" && <PkiTrust endpoints={run.endpoints} stores={run.trust_stores ?? []} />}
+      {run.control_type !== "ipsec" && <PkiTrust endpoints={endpoints} stores={run.trust_stores ?? []} />}
       {run.control_type !== "ipsec" && tlsCheckRows.length > 0 && (
         <Card className="mb-6"><CardHeader><CardTitle>{t("run.tlsChecks")}</CardTitle></CardHeader>
           <p className="px-5 pb-2 text-xs text-muted">{t("run.tlsChecksHint")}</p>
@@ -206,7 +249,7 @@ export default function RunDetail() {
       {mailEnabled && <Card id="run-mail" className="mb-6">
         <CardHeader><CardTitle>{t("mail.results" as never)}</CardTitle></CardHeader>
         <CardContent><p className="mb-3 text-xs text-muted">{t("mail.limits" as never)}</p>
-          {run.mail_security_results?.length ? run.mail_security_results.map((domain) => <section key={domain.domain} className="mb-5 last:mb-0">
+          {mailResults.length ? mailResults.map((domain) => <section key={domain.domain} className="mb-5 last:mb-0">
             <h3 className="mb-2 text-sm font-semibold">{domain.domain}</h3>
             {!!domain.smtp_starttls?.length && <p className="mb-2 text-xs text-muted">{t("mail.smtpStarttls" as never)}: {domain.smtp_starttls.map((item) => `${item.host}${item.port ? `:${item.port}` : ""} — ${t(`mail.smtpStatus.${item.status}` as never)}${item.tls_versions.length ? ` (${item.tls_versions.join(", ")})` : ""}`).join(" · ")}</p>}
             <DataTable rows={domain.checks} rowKey={(row) => `${row.check}-${row.details.selector ?? ""}`} columns={[
@@ -218,10 +261,10 @@ export default function RunDetail() {
           </section>) : <p role="status" className="rounded-lg border border-dashed p-4 text-sm">{t("run.mailNoResults" as never)}</p>}
         </CardContent>
       </Card>}
-      {enabledControls.has("ipsec") && <IpsecObservations id="run-ipsec" observations={run.ipsec_observations ?? []} />}
+      {enabledControls.has("ipsec") && <IpsecObservations id="run-ipsec" observations={ipsecObservations} />}
       {enabledControls.has("ssh") && <Card id="run-ssh" className="mb-6"><CardHeader><CardTitle>SSH audit</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("ssh.gradeHint" as never)} {t("ssh.auditLimits" as never)}</p>
-        {run.ssh_observations?.length ? <DataTable rows={run.ssh_observations} rowKey={(r) => `${r.target}:${r.port}`} columns={[
+        {sshObservations.length ? <DataTable rows={sshObservations} rowKey={(r) => `${r.target}:${r.port}`} columns={[
           { key: "target", header: "Target", values: (r) => [r.target], render: (r) => r.target },
           { key: "port", header: "TCP", values: (r) => [String(r.port)], render: (r) => r.port },
           { key: "status", header: "Probe", values: (r) => [r.status], render: (r) => r.status === "no_service" ? t("ssh.status.noService" as never) : r.status },
@@ -234,7 +277,7 @@ export default function RunDetail() {
       {(Boolean((snapshot.service_identification as { enabled?: boolean } | undefined)?.enabled) || !!run.service_observations?.length) && <Card id="run-services" className="mb-6"><CardHeader><CardTitle>{t("service.results" as never)}</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("service.resultsHint" as never)}</p>
         {!(snapshot.service_identification as { nse?: { enabled?: boolean } } | undefined)?.nse?.enabled && <p className="px-5 pb-3 text-xs text-muted">{t("nse.notExecuted" as never)}</p>}
-        {run.service_observations?.length ? <DataTable rows={run.service_observations} rowKey={(r: ServiceObservation) => `${r.target}:${r.port ?? "none"}:${r.observation_type ?? "service"}:${r.script_id ?? ""}`} columns={[
+        {serviceObservations.length ? <DataTable rows={serviceObservations} rowKey={(r: ServiceObservation) => `${r.target}:${r.port ?? "none"}:${r.observation_type ?? "service"}:${r.script_id ?? ""}`} columns={[
           { key: "target", header: "Target", values: (r) => [r.target, ...(r.scope_targets ?? [])], render: (r) => <span>{r.target || "—"}{!!r.scope_targets?.length && r.scope_targets.some((name) => name !== r.target) && <small className="ml-1 block text-muted">{r.scope_targets.filter((name) => name !== r.target).join(", ")}</small>}</span> },
           { key: "port", header: "TCP", values: (r) => [String(r.port ?? "")], render: (r) => r.port ?? "—" },
           { key: "port_state", header: t("nse.portState" as never), values: (r) => [r.port_state ?? r.discovery_port_state ?? ""], render: (r) => r.port_state ?? r.discovery_port_state ?? "—" },
@@ -246,7 +289,7 @@ export default function RunDetail() {
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("run.serviceNoResults" as never)}</p>}
       </Card>}
       {(Boolean((snapshot.http_fingerprinting as { enabled?: boolean } | undefined)?.enabled) || !!run.http_observations?.length) && <Card id="run-http-observations" className="mb-6"><CardHeader><CardTitle>{t("httpFingerprinting.title" as never)}</CardTitle></CardHeader><p className="px-5 pb-3 text-xs text-muted">{t("httpFingerprinting.limits" as never)}</p>
-        {run.http_observations?.length ? <DataTable rows={run.http_observations} rowKey={(r: HttpObservation) => `${r.target}:${r.port}:${r.scheme}`} columns={[
+        {httpObservations.length ? <DataTable rows={httpObservations} rowKey={(r: HttpObservation) => `${r.target}:${r.port}:${r.scheme}`} columns={[
           { key: "target", header: "Target", render: (r: HttpObservation) => `${r.target}:${r.port}/${r.scheme}` },
           { key: "status", header: t("col.status"), render: (r: HttpObservation) => `${r.status_code ?? "—"} · ${r.status}` },
           { key: "http_version", header: "HTTP", render: (r: HttpObservation) => r.http_version ?? "—" },
@@ -257,7 +300,7 @@ export default function RunDetail() {
           { key: "limitation", header: t("httpFingerprinting.limitations" as never), render: (r: HttpObservation) => r.limitation },
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("httpFingerprinting.noResults" as never)}</p>}
       </Card>}
-      {run.os_identification_observations?.length ? <Card id="run-os-identification" className="mb-6"><CardHeader><CardTitle>{t("osIdentification.results" as never)}</CardTitle></CardHeader><CardContent><p className="mb-3 text-sm text-muted">{t("osIdentification.limitation" as never)}</p><DataTable rows={run.os_identification_observations} rowKey={(r: OsIdentificationObservation) => `${r.target}:${r.technique ?? "none"}:${r.product ?? r.status}`} columns={[
+      {osObservations.length ? <Card id="run-os-identification" className="mb-6"><CardHeader><CardTitle>{t("osIdentification.results" as never)}</CardTitle></CardHeader><CardContent><p className="mb-3 text-sm text-muted">{t("osIdentification.limitation" as never)}</p><DataTable rows={osObservations} rowKey={(r: OsIdentificationObservation) => `${r.target}:${r.technique ?? "none"}:${r.product ?? r.status}`} columns={[
         { key: "target", header: t("service.target" as never), render: (r: OsIdentificationObservation) => r.target },
         { key: "family", header: t("osIdentification.family" as never), render: (r: OsIdentificationObservation) => r.family ?? "—" },
         { key: "product", header: t("osIdentification.product" as never), render: (r: OsIdentificationObservation) => r.product ?? "—" },
@@ -268,7 +311,7 @@ export default function RunDetail() {
       ]} /></CardContent></Card> : null}
       {(Boolean(snapshot.quic) || !!run.quic_observations?.length) && <Card id="run-quic" className="mb-6"><CardHeader><CardTitle>{t("quic.title" as never)}</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("quic.resultsHint" as never)}</p>
-        {run.quic_observations?.length ? <DataTable rows={run.quic_observations} rowKey={(r: QuicObservation) => `${r.target}:${r.port ?? "none"}`} columns={[
+        {quicObservations.length ? <DataTable rows={quicObservations} rowKey={(r: QuicObservation) => `${r.target}:${r.port ?? "none"}`} columns={[
           { key: "target", header: "Target", values: (r) => [r.target], render: (r) => r.target || "—" },
           { key: "port", header: "UDP", values: (r) => [String(r.port ?? "")], render: (r) => r.port ?? "—" },
           { key: "status", header: t("col.status"), values: (r) => [r.status], render: (r) => <Badge tone={r.status === "observed" ? "success" : "warning"}>{r.status}</Badge> },
@@ -280,7 +323,7 @@ export default function RunDetail() {
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("run.quicNoResults" as never)}</p>}
       </Card>}
       {(Boolean((snapshot.udp_discovery as { enabled?: boolean } | undefined)?.enabled) || !!run.udp_observations?.length) && <Card id="run-udp-discovery" className="mb-6"><CardHeader><CardTitle>{t("udpDiscovery.title" as never)}</CardTitle></CardHeader><p className="px-5 pb-3 text-xs text-muted">{t("udpDiscovery.noResults" as never)}</p>
-        {run.udp_observations?.length ? <DataTable rows={run.udp_observations} rowKey={(r: UdpObservation) => `${r.target}:${r.port ?? "none"}`} columns={[
+        {udpObservations.length ? <DataTable rows={udpObservations} rowKey={(r: UdpObservation) => `${r.target}:${r.port ?? "none"}`} columns={[
           { key: "target", header: "Target", render: (r: UdpObservation) => r.target || "—" },
           { key: "port", header: "UDP", render: (r: UdpObservation) => r.port ?? "—" },
           { key: "state", header: t("col.status"), render: (r: UdpObservation) => <Badge tone={r.status === "observed" ? "success" : "warning"}>{r.state} · {r.status}</Badge> },
@@ -294,7 +337,7 @@ export default function RunDetail() {
       </Card>}
       {(Boolean((snapshot.host_discovery as { enabled?: boolean } | undefined)?.enabled) || !!run.host_discovery_observations?.length) && <Card id="run-host-discovery" className="mb-6"><CardHeader><CardTitle>{t("hostDiscovery.title" as never)}</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("hostDiscovery.hint" as never)}</p>
-        {run.host_discovery_observations?.length ? <DataTable rows={run.host_discovery_observations} rowKey={(r: HostDiscoveryObservation) => `${r.probe_id ?? "central"}:${r.target}:${r.address ?? "unknown"}:${r.protocol}`} columns={[
+        {hostDiscoveryObservations.length ? <DataTable rows={hostDiscoveryObservations} rowKey={(r: HostDiscoveryObservation) => `${r.probe_id ?? "central"}:${r.target}:${r.address ?? "unknown"}:${r.protocol}`} columns={[
           { key: "target", header: "Target", values: (r) => [r.target, r.address ?? ""], render: (r) => <span>{r.target}{r.address && r.address !== r.target && <small className="ml-1 block text-muted">{r.address}</small>}</span> },
           { key: "method", header: t("hostDiscovery.method" as never), values: (r) => [r.method, r.protocol], render: (r) => <span>{r.method} · {r.protocol}</span> },
           { key: "status", header: t("col.status"), values: (r) => [r.status], render: (r) => <Badge tone={r.status === "response" ? "success" : r.status === "error" ? "danger" : "warning"}>{r.status}</Badge> },
@@ -305,7 +348,7 @@ export default function RunDetail() {
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("hostDiscovery.none" as never)}</p>}
       </Card>}
       {run.control_type !== "ipsec" && <Card><CardHeader><CardTitle>{t("run.findings")}</CardTitle></CardHeader>
-        {run.findings.length ? <DataTable rows={run.findings} rowKey={(f) => f.finding_id} columns={findingColumns(t as never, run.endpoints)} /> : <Empty>—</Empty>}
+        {findings.length ? <DataTable rows={findings} rowKey={(f) => f.finding_id} columns={findingColumns(t as never, run.endpoints)} /> : <Empty>—</Empty>}
       </Card>}
     </>
   );
