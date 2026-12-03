@@ -44,6 +44,7 @@ def test_observed_service_catalog_filters_paginates_and_keeps_indeterminate_stat
         assert body["pagination"]["total"] == 2 and body["pagination"]["offset"] == 0
         assert len(body["items"]) == 1 and body["items"][0]["asset_id"] == target_id
         assert body["items"][0]["protocol"] == "tcp" and body["items"][0]["value"]["version"] == "1.27"
+        assert body["items"][0]["run_id"] == run_id
         next_page = user.get("/api/inventory/services", params={"target_id": target_id, "limit": 1, "offset": 1})
         assert next_page.status_code == 200 and next_page.json()["items"][0]["status"] == "filtered"
         assert user.get("/api/inventory/services", params={"q": "NGINX", "protocol": "tcp"}).json()["pagination"]["total"] == 1

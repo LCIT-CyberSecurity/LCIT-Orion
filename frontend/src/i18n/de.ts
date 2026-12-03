@@ -654,6 +654,7 @@ export const de: Messages = {
   "inventory.services.unknown": "Unbekannter Dienst",
   "inventory.services.empty": "Keine gespeicherten Dienstbeobachtungen passen zu diesen Filtern.",
   "inventory.services.note": "Diese Ansicht liest nur vorhandene Scanbeobachtungen. Keine Beobachtung beweist nicht, dass ein Dienst fehlt.",
+  "inventory.services.openRun": "Scan öffnen",
   "tasks.failed": "Meine fehlgeschlagenen Scans",
   "tasks.none": "Nichts vorhanden.",
   "tasks.reports": "Meine letzten Berichte",

@@ -653,6 +653,7 @@ export const en = {
   "inventory.services.unknown": "Unknown service",
   "inventory.services.empty": "No persisted service observations match these filters.",
   "inventory.services.note": "This view reads existing scan observations only. No observation does not establish that a service is absent.",
+  "inventory.services.openRun": "Open scan",
   "tasks.failed": "My failed scans",
   "tasks.none": "Nothing here.",
   "tasks.reports": "My recent reports",

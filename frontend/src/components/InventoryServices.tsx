@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { InventoryServicesPage } from "../api/types";
 import { formatDate } from "../lib/utils";
@@ -42,10 +43,10 @@ export function InventoryServices() {
     <Card>{data?.items.length ? <Table><thead><tr>
       <Th>{t("inventory.services.asset" as never)}</Th><Th>{t("inventory.services.service" as never)}</Th><Th>{t("inventory.services.state" as never)}</Th><Th>{t("inventory.services.source" as never)}</Th><Th>{t("inventory.services.time" as never)}</Th>
     </tr></thead><tbody>{data.items.map((row, index) => <tr key={`${row.asset_id}:${row.protocol}:${row.port}:${row.observed_at}:${index}`}>
-      <Td><strong>{row.asset_name}</strong><small className="block text-muted">{row.aliases.join(", ")}</small>{row.identity_ambiguous && <Badge tone="warning">{t("inventory.services.ambiguous" as never)}</Badge>}</Td>
+      <Td>{row.asset_kind === "target" ? <Link className="row-link" to={`/targets?target=${encodeURIComponent(row.asset_id)}`} target="_blank" rel="noreferrer">{row.asset_name}</Link> : <strong>{row.asset_name}</strong>}<small className="block text-muted">{row.aliases.join(", ")}</small>{row.identity_ambiguous && <Badge tone="warning">{t("inventory.services.ambiguous" as never)}</Badge>}</Td>
       <Td><strong>{row.value.service || row.value.technology || t("inventory.services.unknown" as never)}</strong><small className="block text-muted">{row.protocol.toUpperCase()}/{row.port ?? "—"}{row.value.product ? ` · ${row.value.product}` : ""}{row.value.version ? ` ${row.value.version}` : ""}</small></Td>
       <Td><Badge tone={row.status === "observed" ? "success" : "warning"}>{row.status}</Badge><small className="block text-muted">{row.coverage || row.method}</small></Td>
-      <Td>{row.source}<small className="block text-muted">{row.origin}</small></Td>
+      <Td>{row.source}<small className="block text-muted">{row.origin}</small>{row.run_id && <Link className="ref-link" to={`/scans/${encodeURIComponent(row.run_id)}`} target="_blank" rel="noreferrer">{t("inventory.services.openRun" as never)}</Link>}</Td>
       <Td>{row.observed_at ? formatDate(row.observed_at, locale) : "—"}</Td>
     </tr>)}</tbody></Table> : <p className="p-5 text-sm text-muted">{t("inventory.services.empty" as never)}</p>}</Card>
     <div className="mt-3 flex items-center justify-end gap-3 text-sm">
