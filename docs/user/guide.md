@@ -27,6 +27,9 @@ Everyone signed in can read shared results; only an object's owner (or an operat
    with asset, port, product/version, state, source and observation time. Filters do not start a scan; filtered or
    missing observations do not establish that a service is absent. A partial-source notice is shown when the
    underlying inventory observation cap is reached.
+   CSV and JSON exports use the current text/protocol/port filters and are bounded to 1,000 observations. JSON includes
+   the filter values and truncation state; CSV reports the total and truncation state in `X-Orion-Export-Total` and
+   `X-Orion-Export-Truncated` headers. CSV formula-leading text is neutralized.
 2. **Scans → Scans → New scan**: pick targets/groups, a *technical profile* (how to scan), one or more
    *policies* (what is acceptable; the latest published version is used), a report template, tags and SI. Optional
    mail-security checks are disabled by default; details and limits are described in [Mail security checks](mail-security.md).

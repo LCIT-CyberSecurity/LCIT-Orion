@@ -31,6 +31,7 @@ describe("observed service catalog", () => {
     await screen.findByText(/nginx/);
     expect(screen.getByText(/TCP\/443 · nginx 1\.27/)).toBeInTheDocument();
     expect(screen.getByText(/result set is partial/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "CSV" })).toHaveAttribute("href", "/api/inventory/services/export?q=&protocol=&format=csv");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await screen.findByText("filtered");
     expect(screen.getByText(/No response/)).toBeInTheDocument();

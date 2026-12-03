@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Download } from "lucide-react";
 import { api } from "../api/client";
 import type { InventoryServicesPage } from "../api/types";
 import { formatDate } from "../lib/utils";
@@ -29,12 +30,15 @@ export function InventoryServices() {
   } }), [search, protocol, port, offset]);
   const data = result.data;
   const pages = Math.max(1, Math.ceil((data?.pagination.total ?? 0) / PAGE));
+  const exportParams = new URLSearchParams({ q: search, protocol, ...(port ? { port } : {}) });
   return <section aria-label={t("inventory.services.title" as never)}>
     <div className="mb-3 flex flex-wrap items-end gap-3">
       <label className="field"><span className="field-label">{t("inventory.services.search" as never)}</span><Input value={query} maxLength={120} onChange={(event) => setQuery(event.target.value)} /></label>
       <label className="field"><span className="field-label">{t("inventory.services.protocol" as never)}</span><Select value={protocol} onChange={(event) => setProtocol(event.target.value)}><option value="">{t("inventory.services.all" as never)}</option><option value="tcp">TCP</option><option value="udp">UDP</option></Select></label>
       <label className="field"><span className="field-label">{t("inventory.services.port" as never)}</span><Input type="number" min="1" max="65535" value={port} onChange={(event) => setPort(event.target.value)} /></label>
       <span className="ml-auto text-sm" aria-live="polite">{t("inventory.services.count", { total: data?.pagination.total ?? 0 })}</span>
+      <Button asChild size="sm" variant="outline"><a href={`/api/inventory/services/export?${exportParams}&format=csv`}><Download size={15} />CSV</a></Button>
+      <Button asChild size="sm" variant="outline"><a href={`/api/inventory/services/export?${exportParams}&format=json`}><Download size={15} />JSON</a></Button>
     </div>
     {data?.pagination.catalog_truncated && <p className="mb-3 text-sm text-warning" role="status">{t("inventory.services.truncated" as never)}</p>}
     {result.error && <p role="alert" className="mb-3 text-sm text-danger">{String(result.error)}</p>}
