@@ -23,6 +23,8 @@ The authenticated WebUI endpoint `GET /api/crypto-posture` also accepts `result=
 
 The authenticated `GET /api/finding-worklist` groups persisted finding observations across the latest 500 accessible completed or partial runs by finding ID, category, and affected endpoint. It supports bounded pagination, text, severity, category, status, `mine`, and SI filters. Each group retains source run links and the individual observed status, evidence, and remediation (bounded to 50 sources and 2,000/1,000 characters respectively). Severity filters apply to the aggregate maximum severity while occurrence counts retain all source observations. The API never infers resolution from a missing observation; inspect source runs to assess the underlying records. `source_truncated` indicates when the bounded run/source window was exceeded.
 
+The WebUI **Findings** worklist is a read-only view over this endpoint. It exposes the recorded status and source evidence/recommendation, links to the originating run, and does not add assignment, acknowledgement, or resolution state. Values are rendered as text and remain scoped by the API's auditor RBAC.
+
 Data semantics: values are those collected by the engine. Anything not collected is `null` (for instance the certificate start of validity, which the engine does not store, or `summary` on a scan that has no results). A finding on an endpoint that was not tested again is `not_retested`, never `fixed`.
 
 Notes: the internal `/api/docs` and `/api/openapi.json` are no longer published; `/swagger` is the only API documentation. Behind Nginx, `/swagger` is proxied to the API (see `ops/docker/nginx/default.conf`).
