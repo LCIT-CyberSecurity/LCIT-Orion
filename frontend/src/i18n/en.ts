@@ -617,6 +617,8 @@ export const en = {
   "tags.empty": "No tag yet. Tags are created when you add them to a target.",
   "target.edit": "Edit target",
   "target.export": "Export",
+  "target.exportFormat": "Export format",
+  "target.exportFormat.text": "Text",
   "target.import": "Import",
   "target.imported": "{created} created, {existing} already existed.",
   "target.importHint": "One target per line: value;ports;description",

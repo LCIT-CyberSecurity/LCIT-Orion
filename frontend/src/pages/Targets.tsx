@@ -212,6 +212,7 @@ export default function Targets() {
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
+  const [exportFormat, setExportFormat] = useState<"text" | "csv" | "json">("text");
   const [groupTargets, setGroupTargets] = useState<Target[]>();
   const [tag, setTag] = useState("");
   const [si, setSi] = useState("");
@@ -273,6 +274,11 @@ export default function Targets() {
     setDialog(null); setDiscoverId(undefined); setDiscoveries((n) => n + 1);
     const next = new URLSearchParams(searchParams); next.delete("discovery"); setSearchParams(next, { replace: true });
   }
+  const exportParams = new URLSearchParams({ format: exportFormat });
+  for (const [key, value] of Object.entries({ q: search, tag, si, mine: mine ? "true" : "", provenance: origin, discovery: imported, target_id: requestedTarget ?? "" })) {
+    if (value) exportParams.set(key, value);
+  }
+  const exportExtension = exportFormat === "text" ? "txt" : exportFormat;
 
   return (
     <>
@@ -289,7 +295,10 @@ export default function Targets() {
             <Select aria-label={t("target.prov.filter")} className="w-44" value={origin} onChange={(e) => setOrigin(e.target.value)}><option value="">{t("target.prov.all")}</option><option value="dns">{t("target.prov.dns")}</option></Select>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />{t("scans.onlyMine")}</label>
             <div className="ml-auto flex flex-wrap gap-2">
-              <Button variant="outline" asChild><a href="/api/targets-export" download="targets.txt"><Download />{t("target.export")}</a></Button>
+              <Select aria-label={t("target.exportFormat")} className="w-28" value={exportFormat} onChange={(e) => setExportFormat(e.target.value as "text" | "csv" | "json")}>
+                <option value="text">{t("target.exportFormat.text")}</option><option value="csv">CSV</option><option value="json">JSON</option>
+              </Select>
+              <Button variant="outline" asChild><a href={`/api/targets-export?${exportParams}`} download={`targets.${exportExtension}`}><Download />{t("target.export")}</a></Button>
               {atLeast("OPERATOR") && <Button variant="outline" onClick={() => { setDiscoverId(undefined); setDialog("discover"); }}><Radar />{t("discover.title")}</Button>}
               <Button variant="outline" onClick={() => setDialog("import")}><Upload />{t("target.import")}</Button>
               <Button onClick={() => { setEditT(undefined); setDialog("target"); }}><Plus />{t("target.new")}</Button>

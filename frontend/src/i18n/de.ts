@@ -618,6 +618,8 @@ export const de: Messages = {
   "tags.empty": "Noch keine Tags. Tags entstehen beim Hinzufügen zu einem Ziel.",
   "target.edit": "Ziel bearbeiten",
   "target.export": "Exportieren",
+  "target.exportFormat": "Exportformat",
+  "target.exportFormat.text": "Text",
   "target.import": "Importieren",
   "target.imported": "{created} angelegt, {existing} existierten bereits.",
   "target.importHint": "Ein Ziel pro Zeile: Wert;Ports;Beschreibung",
