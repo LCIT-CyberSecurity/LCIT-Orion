@@ -39,7 +39,8 @@ export function InventoryServices() {
   } }), [search, protocol, port, os, technology, status, siId, zoneId, offset]);
   const data = result.data;
   const pages = Math.max(1, Math.ceil((data?.pagination.total ?? 0) / PAGE));
-  const exportParams = new URLSearchParams({ q: search, protocol, ...(port ? { port } : {}) });
+  const exportParams = new URLSearchParams({ q: search, protocol, ...(port ? { port } : {}), os, technology,
+    status, si_id: siId, zone_id: zoneId });
   return <section aria-label={t("inventory.services.title" as never)}>
     <div className="mb-3 flex flex-wrap items-end gap-3">
       <label className="field"><span className="field-label">{t("inventory.services.search" as never)}</span><Input value={query} maxLength={120} onChange={(event) => setQuery(event.target.value)} /></label>

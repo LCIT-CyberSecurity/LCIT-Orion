@@ -54,10 +54,14 @@ def test_observed_service_catalog_filters_paginates_and_keeps_indeterminate_stat
         assert user.get("/api/inventory/services", params={"status": "failed"}).status_code == 422
         assert user.get("/api/inventory/services", params={"port": 0}).status_code == 422
         assert user.get("/api/inventory/services", params={"protocol": "icmp"}).status_code == 422
-        exported_json = user.get("/api/inventory/services/export", params={"format": "json", "target_id": target_id, "protocol": "tcp"})
+        exported_json = user.get("/api/inventory/services/export", params={"format": "json", "target_id": target_id,
+                                    "protocol": "tcp", "os": "debian", "technology": "nginx", "status": "observed"})
         assert exported_json.status_code == 200 and exported_json.json()["total"] == 1
-        assert exported_json.json()["items"][0]["run_id"] == run_id
+        assert exported_json.json()["items"][0]["run_id"] == str(run_id)
         assert exported_json.json()["filters"]["protocol"] == "tcp"
+        assert exported_json.json()["filters"]["os"] == "debian"
+        assert exported_json.json()["filters"]["technology"] == "nginx"
+        assert exported_json.json()["filters"]["status"] == "observed"
         exported_csv = user.get("/api/inventory/services/export", params={"format": "csv", "target_id": target_id})
         assert exported_csv.status_code == 200 and exported_csv.headers["x-orion-export-truncated"] == "false"
         assert "'=1+1" in exported_csv.text
