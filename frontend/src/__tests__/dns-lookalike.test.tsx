@@ -35,6 +35,16 @@ describe("DNS lookalike monitoring", () => {
     expect(create).toBeEnabled();
     fireEvent.click(create);
     await waitFor(() => expect(calls.some((call) => call.method === "POST")).toBe(true));
-    expect(calls.find((call) => call.method === "POST")?.body).toMatchObject({ domain: "example.com", authorized: true, enabled: false, ct_enabled: false, notifications_enabled: false });
+    expect(calls.find((call) => call.method === "POST")?.body).toMatchObject({ domain: "example.com", authorized: true, enabled: false, ct_enabled: false, rdap_enabled: false, max_rdap: 1, notifications_enabled: false });
+  });
+  it("only sends bounded RDAP configuration after explicit opt-in", async () => {
+    wrap();
+    fireEvent.change(await screen.findByLabelText("Reference domain"), { target: { value: "example.com" } });
+    fireEvent.click(screen.getByLabelText(/I confirm I am authorised/));
+    fireEvent.click(screen.getByLabelText("Look up public registration data with RDAP"));
+    fireEvent.change(screen.getByLabelText("Maximum RDAP lookups per run"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create monitoring" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST")).toBe(true));
+    expect(calls.find((call) => call.method === "POST")?.body).toMatchObject({ rdap_enabled: true, max_rdap: 2 });
   });
 });
