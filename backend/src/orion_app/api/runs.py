@@ -192,6 +192,88 @@ def crypto_posture(
             "observations_truncated": observations_truncated}
 
 
+@router.get("/certificate-inventory")
+def certificate_inventory(
+    q: str = Query(default="", max_length=200),
+    validity: Literal["expired", "7", "30", "90"] | None = None,
+    si: uuid.UUID | None = None, mine: bool = False,
+    limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0, le=10_000),
+    db: DbSession = Depends(get_db), user: User = Depends(auditor),
+) -> dict:
+    """Aggregate leaf certificate metadata already stored on accessible scan runs; never returns PEM."""
+    stmt = results.filter_runs(select(ScanRun), db, mine_of=user if mine else None, si=si)
+    stmt = stmt.where(ScanRun.status.in_(("completed", "partial")))
+    run_total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+    selected_runs = db.execute(stmt.order_by(ScanRun.queued_at.desc(), ScanRun.id.desc()).limit(500)).scalars().all()
+    run_by_id = {run.id: run for run in selected_runs}
+    if not run_by_id:
+        return {"items": [], "total": 0, "limit": limit, "offset": offset, "source_truncated": run_total > 500}
+
+    rows = db.execute(
+        select(RunEndpoint).where(RunEndpoint.run_id.in_(run_by_id))
+        .order_by(RunEndpoint.run_id, RunEndpoint.endpoint_id).limit(10_001)
+    ).scalars().all()
+    source_truncated = run_total > 500 or len(rows) > 10_000
+    rows = rows[:10_000]
+    inventory: dict[str, dict] = {}
+    now = datetime.now(UTC)
+    for endpoint in rows:
+        cert = endpoint.certificate or {}
+        if not isinstance(cert, dict) or not cert:
+            continue
+        fingerprint = str(cert.get("fingerprint") or "").strip().lower()
+        if not fingerprint:
+            # Missing identity must not merge unrelated certificates.
+            fingerprint = f"unknown:{endpoint.run_id}:{endpoint.endpoint_id}"
+        run = run_by_id[endpoint.run_id]
+        observed_at = run.finished_at or run.started_at or run.queued_at
+        valid_until = cert.get("valid_until")
+        remaining_days = cert.get("remaining_days")
+        if isinstance(valid_until, str):
+            try:
+                expiry = datetime.fromisoformat(valid_until.replace("Z", "+00:00"))
+                if expiry.tzinfo is None:
+                    expiry = expiry.replace(tzinfo=UTC)
+                remaining_days = (expiry - now).days
+            except ValueError:
+                pass
+        item = inventory.setdefault(fingerprint, {
+            "fingerprint": cert.get("fingerprint"), "subject": cert.get("subject"), "issuer": cert.get("issuer"),
+            "valid_until": valid_until, "remaining_days": remaining_days,
+            "trust_classification": cert.get("trust_classification"), "status": cert.get("status"),
+            "observations": [], "latest_observed_at": observed_at.isoformat() if observed_at else None,
+        })
+        if observed_at and (not item["latest_observed_at"] or observed_at.isoformat() > item["latest_observed_at"]):
+            item.update({"subject": cert.get("subject"), "issuer": cert.get("issuer"), "valid_until": valid_until,
+                         "remaining_days": remaining_days, "trust_classification": cert.get("trust_classification"),
+                         "status": cert.get("status"), "latest_observed_at": observed_at.isoformat()})
+        item["observations"].append({
+            "run_id": str(run.id), "run_name": run.name, "run_status": run.status,
+            "observed_at": observed_at.isoformat() if observed_at else None,
+            "endpoint_id": endpoint.endpoint_id, "hostname": endpoint.hostname or None,
+            "ip_address": endpoint.ip_address or None, "port": endpoint.port,
+        })
+
+    query = q.casefold().strip()
+    items = list(inventory.values())
+    if query:
+        items = [item for item in items if any(query in str(item.get(key) or "").casefold()
+                                               for key in ("fingerprint", "subject", "issuer"))]
+    if validity:
+        def expiry_days(item: dict) -> int | None:
+            value = item.get("remaining_days")
+            return value if isinstance(value, int) else None
+        if validity == "expired":
+            items = [item for item in items if expiry_days(item) is not None and expiry_days(item) < 0]
+        else:
+            days = int(validity)
+            items = [item for item in items if expiry_days(item) is not None and 0 <= expiry_days(item) <= days]
+    items.sort(key=lambda item: (item.get("valid_until") or "9999", str(item.get("fingerprint") or "")))
+    total = len(items)
+    return {"items": items[offset:offset + limit], "total": total, "limit": limit, "offset": offset,
+            "source_truncated": source_truncated}
+
+
 @router.get("/scan-runs/search")
 def search_runs(
     q: str = Query(default="", max_length=200),
