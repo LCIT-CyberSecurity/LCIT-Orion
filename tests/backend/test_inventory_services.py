@@ -28,7 +28,8 @@ def test_observed_service_catalog_filters_paginates_and_keeps_indeterminate_stat
             config_snapshot={"remote_probe_ids": []}, queued_at=now, finished_at=now,
             service_observations=[
                 {"target": value, "transport": "tcp", "port": 443, "service": "https",
-                 "product": "nginx", "version": "1.27", "status": "observed", "method": "fixture", "confidence": 0.8},
+                 "product": "nginx", "version": "1.27", "os": "Debian GNU/Linux 13",
+                 "technology": "nginx", "status": "observed", "method": "fixture", "confidence": 0.8},
                 {"target": value, "transport": "udp", "port": 8443, "service": "unknown",
                  "status": "filtered", "method": "fixture", "coverage": "No response"},
             ],
@@ -48,6 +49,9 @@ def test_observed_service_catalog_filters_paginates_and_keeps_indeterminate_stat
         next_page = user.get("/api/inventory/services", params={"target_id": target_id, "limit": 1, "offset": 1})
         assert next_page.status_code == 200 and next_page.json()["items"][0]["status"] == "filtered"
         assert user.get("/api/inventory/services", params={"q": "NGINX", "protocol": "tcp"}).json()["pagination"]["total"] == 1
+        assert user.get("/api/inventory/services", params={"os": "debian", "technology": "nginx", "status": "observed"}).json()["pagination"]["total"] == 1
+        assert user.get("/api/inventory/services", params={"os": "windows"}).json()["pagination"]["total"] == 0
+        assert user.get("/api/inventory/services", params={"status": "failed"}).status_code == 422
         assert user.get("/api/inventory/services", params={"port": 0}).status_code == 422
         assert user.get("/api/inventory/services", params={"protocol": "icmp"}).status_code == 422
         assert httpx.get(f"{API}/api/inventory/services").status_code == 401

@@ -28,6 +28,9 @@ Everyone signed in can read shared results; only an object's owner (or an operat
    link to their existing target and scan views; rows without those identifiers remain unlinked. Filters do not start a scan; filtered or
    missing observations do not establish that a service is absent. A partial-source notice is shown when the
    underlying inventory observation cap is reached.
+   Use the eye action on a target row for its technical details, aliases, groups, zones and bounded observations.
+   Ambiguous identities, unknown confidence and incomplete evidence remain explicit; the dialog links to scan history
+   for existing run evidence and does not merge records by address or expose target descriptions.
 2. **Scans → Scans → New scan**: pick targets/groups, a *technical profile* (how to scan), one or more
    *policies* (what is acceptable; the latest published version is used), a report template, tags and SI. Optional
    mail-security checks are disabled by default; details and limits are described in [Mail security checks](mail-security.md).
@@ -107,6 +110,10 @@ Details: [external API](../integrations/external-api.md) · [MCP server](../inte
 ## Network exposure map
 
 The **Scanning → Exposure map** explores information systems, explicitly associated network zones, topology records and real TLS scan results. Operators can organize zones and declare devices/links; scanner results are never fabricated and opening the map does not send traffic. See the [Network Exposure Map guide](network-map.md) for provenance, permissions and API details.
+
+## Search observed services
+
+In **Targets → Observed services**, combine the text search with TCP/UDP protocol, port, observed operating system, technology, observation state, and information-system filters. Results are read from stored observations and remain paginated with a fixed maximum page size. A partial-results notice is shown when source records exceed the bounded catalog window. An empty result only means that no matching observation is currently available; it does not prove that the service or technology is absent.
 
 ## Several targets at once
 
