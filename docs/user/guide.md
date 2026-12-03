@@ -29,6 +29,8 @@ Everyone signed in can read shared results; only an object's owner (or an operat
    (*cancelled*, never counted as compliant).
 5. **Scans → History**: open an execution to review endpoints with grade/compliance/TLS versions/certificate,
    findings with evidence and remediation, errors, and *checks not performed* (never shown as compliant).
+   Use the search field on the run page to find text across that run's central results; matching rows retain their
+   complete evidence. The search stays in the browser and does not add a request or include remote probe results.
    **Scans → Reports** lists generated reports; open HTML or download the available formats (HTML / Markdown / CSV / CBOM).
 6. **Compare with previous**: new / fixed / persistent findings, TLS version, cipher suite and certificate changes.
    A target that was not re-tested is listed as *not re-tested*, **never as fixed**. Warnings tell you when the
