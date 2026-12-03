@@ -21,6 +21,7 @@ export interface MapHostScan { run_id: string; status: RunStatus; finished_at: s
 export interface MapRemoteObservation { target: string; engine: string; protocol: string; port: number | null; probe: string; zone: string; state: string; observed_at: string; limitation: string }
 export interface MapHostDetail { target: Target & { zones: { id: string; name: string }[] }; scan: MapHostScan | null; findings: Finding[]; remote_observations: MapRemoteObservation[] }
 export interface Target { id: string; name: string; value: string; kind: string; ports: string; description: string; owner_id: string | null; tags: string[]; si_ids: string[]; dns?: TargetProvenance | null }
+export interface TargetPage { items: Target[]; total: number; limit: number; offset: number }
 export interface TargetProvenance { domains: string[]; methods: string[]; created: boolean; first_seen: string | null; last_seen: string | null; discovery_id: string | null }
 export interface Group { id: string; name: string; description: string; owner_id: string | null; target_ids: string[]; tags: string[]; si_ids: string[] }
 export interface Version { id: string; version: number; status: "draft" | "published" | "archived"; content: Record<string, unknown>; published_at: string | null }

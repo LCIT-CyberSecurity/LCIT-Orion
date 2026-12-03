@@ -14,9 +14,10 @@ vi.mock("../api/client", async (original) => ({
   ...(await original<typeof import("../api/client")>()),
   api: vi.fn(async (path: string, options: { params?: Record<string, string> } = {}) => {
     calls.push({ path, params: options.params });
-    if (path === "/targets") {
+    if (path === "/targets/page") {
       const all = [target("manual.example.org"), target("srv01.client.test", { tags: ["Découverte DNS"], dns: dns(true) }), target("vpn.client.test", { dns: dns(false) })];
-      return options.params?.provenance === "dns" || options.params?.discovery ? all.filter((t) => t.dns) : all;
+      const items = options.params?.provenance === "dns" || options.params?.discovery ? all.filter((t) => t.dns) : all;
+      return { items, total: items.length, limit: 100, offset: 0 };
     }
     if (path.endsWith("/dns")) return { ips: [{ ip: "10.0.0.10" }], cnames: [{ name: "alias.client.test" }], sources: [], provenance: dns(true) };
     return [];
