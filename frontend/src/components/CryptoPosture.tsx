@@ -19,15 +19,16 @@ export function CryptoPosture() {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [protocol, setProtocol] = useState("");
+  const [resultFilter, setResultFilter] = useState("");
   const [offset, setOffset] = useState(0);
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(query.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [query]);
-  useEffect(() => { setOffset(0); }, [search, protocol]);
+  useEffect(() => { setOffset(0); }, [search, protocol, resultFilter]);
   const result = useLoad(() => api<CryptoPosturePage>("/crypto-posture", { params: {
-    q: search, protocol, limit: String(PAGE), offset: String(offset),
-  } }), [search, protocol, offset]);
+    q: search, protocol, result: resultFilter, limit: String(PAGE), offset: String(offset),
+  } }), [search, protocol, resultFilter, offset]);
   const data = result.data;
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE));
   const rows = data?.items.flatMap((run) => PROTOCOLS.filter((name) => !protocol || protocol === name).flatMap((name) => {
@@ -40,6 +41,10 @@ export function CryptoPosture() {
     <div className="mb-3 flex flex-wrap items-end gap-3">
       <label className="field"><span className="field-label">{t("cryptoPosture.search" as never)}</span><Input value={query} maxLength={200} onChange={(event) => setQuery(event.target.value)} /></label>
       <label className="field"><span className="field-label">{t("cryptoPosture.protocol" as never)}</span><Select value={protocol} onChange={(event) => setProtocol(event.target.value)}><option value="">{t("cryptoPosture.all" as never)}</option>{PROTOCOLS.map((item) => <option value={item} key={item}>{item.toUpperCase()}</option>)}</Select></label>
+      <label className="field"><span className="field-label">{t("cryptoPosture.resultFilter" as never)}</span><Select value={resultFilter} onChange={(event) => setResultFilter(event.target.value)}>
+        <option value="">{t("cryptoPosture.allResults" as never)}</option><option value="compliant">{t("cryptoPosture.compliant" as never)}</option>
+        <option value="non_compliant">{t("cryptoPosture.nonCompliant" as never)}</option><option value="indeterminate">{t("cryptoPosture.indeterminate" as never)}</option>
+      </Select></label>
       <span className="ml-auto text-sm" aria-live="polite">{t("cryptoPosture.runs", { total: data?.total ?? 0 })}</span>
     </div>
     {data?.observations_truncated && <p role="status" className="mb-3 text-sm text-warning">{t("cryptoPosture.truncated" as never)}</p>}

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.orm import Session as DbSession
 
 from orion_app.api.common import can_modify, get_or_404, ids_matching_filter
@@ -133,6 +134,7 @@ def list_runs(mine: bool = False, status: str | None = None, definition_id: uuid
 def crypto_posture(
     q: str = Query(default="", max_length=200),
     protocol: Literal["tls", "ssh", "ipsec"] | None = None,
+    result: Literal["compliant", "non_compliant", "indeterminate"] | None = None,
     si: uuid.UUID | None = None, mine: bool = False,
     limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0, le=10_000),
     db: DbSession = Depends(get_db), user: User = Depends(auditor),
@@ -148,10 +150,21 @@ def crypto_posture(
             ScanRun.id.in_(select(RunSshObservation.run_id).where(RunSshObservation.target.ilike(pattern, escape="\\"))),
             ScanRun.id.in_(select(RunIpsecObservation.run_id).where(RunIpsecObservation.target.ilike(pattern, escape="\\"))),
         ))
+    if result:
+        matching = []
+        if protocol in (None, "tls"):
+            column = RunEndpoint.compliance_status
+            condition = column == result if result != "indeterminate" else column.in_(("", "error", "not_tested"))
+            matching.append(ScanRun.id.in_(select(RunEndpoint.run_id).where(condition)))
+        if protocol in (None, "ssh"):
+            matching.append(ScanRun.id.in_(select(RunSshObservation.run_id).where(RunSshObservation.verdict == result)))
+        if protocol in (None, "ipsec"):
+            matching.append(ScanRun.id.in_(select(RunIpsecObservation.run_id).where(RunIpsecObservation.verdict == result)))
+        stmt = stmt.where(or_(*matching))
     total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
     selected_runs = db.execute(stmt.order_by(ScanRun.queued_at.desc(), ScanRun.id.desc()).offset(offset).limit(limit)).scalars().all()
     run_ids = [run.id for run in selected_runs]
-    result: dict[str, dict] = {str(run.id): {"run_id": str(run.id), "run_name": run.name,
+    items_by_run: dict[str, dict] = {str(run.id): {"run_id": str(run.id), "run_name": run.name,
         "run_status": run.status, "observed_at": run.finished_at or run.started_at or run.queued_at,
         "protocols": {}} for run in selected_runs}
 
@@ -166,29 +179,52 @@ def crypto_posture(
             "status": row.status, "verdict": row.verdict, "ike_version": row.ike_version,
             "proposal": row.proposal or {}}),
     }
+    def result_condition(name: str, model: type[RunEndpoint] | type[RunSshObservation] | type[RunIpsecObservation]) -> ColumnElement[bool] | None:
+        if not result:
+            return None
+        column = model.compliance_status if name == "tls" else model.verdict
+        if result == "indeterminate":
+            return column.in_(("", "error", "not_tested", "indeterminate")) if name != "tls" else column.in_(("", "error", "not_tested"))
+        return column == result
+
     observations_truncated = False
     for name in ((protocol,) if protocol else ("tls", "ssh", "ipsec")):
         model, serialize = protocol_specs[name]
-        counts = {str(run_id): count for run_id, count in db.execute(
-            select(model.run_id, func.count()).where(model.run_id.in_(run_ids)).group_by(model.run_id)
-        ).all()} if run_ids else {}
-        rows = db.execute(select(model).where(model.run_id.in_(run_ids)).order_by(model.run_id, model.id).limit(1000)).scalars().all() if run_ids else []
+        count_query = select(model.run_id, func.count()).where(model.run_id.in_(run_ids)) if run_ids else None
+        row_query = select(model).where(model.run_id.in_(run_ids)) if run_ids else None
+        condition = result_condition(name, model)
+        if condition is not None and count_query is not None and row_query is not None:
+            count_query = count_query.where(condition)
+            row_query = row_query.where(condition)
+        counts = {str(run_id): count for run_id, count in db.execute(count_query.group_by(model.run_id)).all()} if count_query is not None else {}
+        rows = db.execute(row_query.order_by(model.run_id, model.id).limit(1000)).scalars().all() if row_query is not None else []
         grouped: dict[str, list[dict]] = {}
         for row in rows:
-            grouped.setdefault(str(row.run_id), []).append(serialize(row))
+            observation = serialize(row)
+            if result:
+                observed_result = observation.get("compliance_status") if name == "tls" else observation.get("verdict")
+                if result == "indeterminate":
+                    matches = observed_result in (None, "", "error", "not_tested", "indeterminate")
+                else:
+                    matches = observed_result == result
+                if not matches:
+                    continue
+            grouped.setdefault(str(row.run_id), []).append(observation)
         for run in selected_runs:
             run_key = str(run.id)
             enabled = name in ((run.config_snapshot or {}).get("enabled_controls") or
                                [(run.config_snapshot or {}).get("control_type", "tls")])
             values = grouped.get(run_key, [])
+            if result and not values:
+                continue
             count = counts.get(run_key, 0)
             is_truncated = count > len(values)
             observations_truncated |= is_truncated
-            result[run_key]["protocols"][name] = {
+            items_by_run[run_key]["protocols"][name] = {
                 "enabled": enabled, "state": "observed" if values else "no_observation_recorded" if enabled else "not_tested",
                 "count": count, "truncated": is_truncated, "observations": values,
             }
-    return {"items": list(result.values()), "total": total, "limit": limit, "offset": offset,
+    return {"items": list(items_by_run.values()), "total": total, "limit": limit, "offset": offset,
             "observations_truncated": observations_truncated}
 
 

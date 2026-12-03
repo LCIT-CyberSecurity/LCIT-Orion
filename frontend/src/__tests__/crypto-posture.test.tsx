@@ -40,4 +40,11 @@ describe("crypto posture", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Protocol" }), { target: { value: "ssh" } });
     await waitFor(() => expect(calls.at(-1)?.params?.protocol).toBe("ssh"));
   });
+
+  it("filters by the protocol's own observed result", async () => {
+    render(<MemoryRouter><I18nProvider initial="en"><CryptoPosture /></I18nProvider></MemoryRouter>);
+    await screen.findByText("web.example:443");
+    fireEvent.change(screen.getByRole("combobox", { name: "Observed result" }), { target: { value: "indeterminate" } });
+    await waitFor(() => expect(calls.at(-1)?.params?.result).toBe("indeterminate"));
+  });
 });
