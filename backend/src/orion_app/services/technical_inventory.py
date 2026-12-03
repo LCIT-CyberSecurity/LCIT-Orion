@@ -75,9 +75,12 @@ def _relations(db: DbSession, target_ids: list[uuid.UUID]) -> tuple[dict, dict, 
 
 
 def _query(kind: str, q: str, tag: str | None, si: uuid.UUID | None,
-           group_id: uuid.UUID | None, zone_id: uuid.UUID | None):
+           group_id: uuid.UUID | None, zone_id: uuid.UUID | None,
+           target_id: uuid.UUID | None = None):
     if kind == "target":
         stmt = select(Target)
+        if target_id:
+            stmt = stmt.where(Target.id == target_id)
         if q:
             needle = f"%{q.replace('%', '').replace('_', '')}%"
             stmt = stmt.where(or_(Target.name.ilike(needle), Target.value.ilike(needle)))
@@ -97,6 +100,8 @@ def _query(kind: str, q: str, tag: str | None, si: uuid.UUID | None,
         return stmt.order_by(func.lower(func.coalesce(func.nullif(Target.name, ""), Target.value)), Target.id)
 
     stmt = select(NetworkDevice)
+    if target_id:
+        stmt = stmt.where(NetworkDevice.target_id == target_id)
     if q:
         needle = f"%{q.replace('%', '').replace('_', '')}%"
         stmt = stmt.where(or_(NetworkDevice.name.ilike(needle), NetworkDevice.ip_address.ilike(needle)))
@@ -176,10 +181,10 @@ def _observation(row: Any, run: Any, target: Target, aliases: set[str], probe_id
 
 def list_assets(db: DbSession, *, kind: str, q: str, tag: str | None, si: uuid.UUID | None,
                 group_id: uuid.UUID | None, zone_id: uuid.UUID | None, probe_id: uuid.UUID | None,
-                limit: int, offset: int) -> dict[str, Any]:
+                limit: int, offset: int, target_id: uuid.UUID | None = None) -> dict[str, Any]:
     kinds = ("target", "device") if kind == "all" else (kind,)
     cap = offset + limit
-    queries = {item: _query(item, q, tag, si, group_id, zone_id) for item in kinds}
+    queries = {item: _query(item, q, tag, si, group_id, zone_id, target_id) for item in kinds}
     totals = {item: db.scalar(select(func.count()).select_from(query.order_by(None).subquery())) or 0
               for item, query in queries.items()}
     targets = db.execute(queries["target"].limit(cap)).scalars().all() if "target" in queries else []
