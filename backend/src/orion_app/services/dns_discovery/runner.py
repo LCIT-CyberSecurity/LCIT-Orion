@@ -15,6 +15,7 @@ from orion_app.models import DnsDiscovery
 
 from . import lookalike
 from .methods import METHOD_FUNCTIONS, Collector, Ctx, Stopped, fetch_ct
+from .rdap import lookup_domain as fetch_rdap
 from .model import DnsLookup, Lookup
 from .policy import (
     LEGACY_METHODS,
@@ -163,6 +164,7 @@ def process_next(db: DbSession, *, lookup=None, transfer=dns.query.xfr, ct_fetch
         if lookalike_monitor_id:
             result = asyncio.run(lookalike.run_monitor(domain, options, lookup=lookup,
                                                        ct_fetch=fetch_ct if options.get("ct_enabled") else None,
+                                                       rdap_fetch=fetch_rdap if options.get("rdap_enabled", False) else None,
                                                        should_stop=should_stop))
             error = ""
         else:
