@@ -1,9 +1,12 @@
 """Scan runs, schedules, reports, comparison, dashboard."""
 from __future__ import annotations
 
+import csv
+import json
 import re
 import uuid
 from datetime import UTC, date, datetime, time as datetime_time, timedelta
+from io import StringIO
 from pathlib import Path
 from typing import Literal
 
@@ -299,6 +302,84 @@ def finding_worklist(
     total = len(items)
     return {"items": items[offset:offset + limit], "total": total, "limit": limit, "offset": offset,
             "source_truncated": source_truncated, "resolution_inferred": False}
+
+
+def _safe_consolidated_csv_cell(value: str) -> str:
+    """Prevent spreadsheet formula execution for exported untrusted scan observations."""
+    if value.lstrip(" \t\r\n").startswith(("=", "+", "-", "@", "\t", "\r", "\n")):
+        return "'" + value
+    return value
+
+
+@router.get("/consolidated-report")
+def consolidated_report(
+    run_ids: list[uuid.UUID] = Query(min_length=1, max_length=50),
+    format: Literal["json", "csv"] = "json",
+    limit: int = Query(default=500, ge=1, le=1_000), offset: int = Query(default=0, ge=0, le=9_000),
+    db: DbSession = Depends(get_db), user: User = Depends(auditor),
+) -> Response:
+    """Export explicit, accessible scan-run observations with bounded rows and source provenance."""
+    if len(set(run_ids)) != len(run_ids):
+        raise HTTPException(422, "run_ids must not contain duplicates")
+    accessible_stmt = results.filter_runs(select(ScanRun), db).where(ScanRun.id.in_(run_ids))
+    selected_runs = db.execute(accessible_stmt).scalars().all()
+    run_by_id = {run.id: run for run in selected_runs}
+    if len(run_by_id) != len(run_ids):
+        # A uniform response avoids disclosing whether an inaccessible run exists.
+        raise HTTPException(404, "One or more selected runs are unavailable")
+    run_position = {run_id: index for index, run_id in enumerate(run_ids)}
+    run_keys = list(run_by_id)
+    endpoint_total = db.scalar(select(func.count()).select_from(RunEndpoint).where(RunEndpoint.run_id.in_(run_keys))) or 0
+    finding_total = db.scalar(select(func.count()).select_from(RunFinding).where(RunFinding.run_id.in_(run_keys))) or 0
+    row_cap = 5_000
+    endpoint_rows = db.execute(select(RunEndpoint).where(RunEndpoint.run_id.in_(run_keys))
+                               .order_by(RunEndpoint.run_id, RunEndpoint.endpoint_id).limit(row_cap + 1)).scalars().all()
+    finding_rows = db.execute(select(RunFinding).where(RunFinding.run_id.in_(run_keys))
+                              .order_by(RunFinding.run_id, RunFinding.id).limit(row_cap + 1)).scalars().all()
+    truncated = endpoint_total > row_cap or finding_total > row_cap
+    records: list[dict] = []
+    for endpoint in endpoint_rows[:row_cap]:
+        run = run_by_id[endpoint.run_id]
+        records.append({
+            "record_type": "tls_endpoint", "run_id": str(run.id), "run_name": run.name,
+            "run_status": run.status, "observed_at": (run.finished_at or run.started_at or run.queued_at).isoformat() if (run.finished_at or run.started_at or run.queued_at) else None,
+            "endpoint_id": endpoint.endpoint_id, "hostname": endpoint.hostname or None, "ip_address": endpoint.ip_address or None,
+            "port": endpoint.port, "finding_id": None, "category": None, "title": None, "severity": None,
+            "observed_status": endpoint.compliance_status or "indeterminate", "grade": endpoint.grade or None,
+            "tls_versions": [str(value)[:120] for value in (endpoint.supported_tls_versions or []) if isinstance(value, str)][:20],
+            "cipher_suites": [str(value)[:120] for value in (endpoint.cipher_suites or []) if isinstance(value, str)][:20],
+            "evidence": None, "recommendation": None,
+        })
+    for finding in finding_rows[:row_cap]:
+        run = run_by_id[finding.run_id]
+        records.append({
+            "record_type": "finding", "run_id": str(run.id), "run_name": run.name,
+            "run_status": run.status, "observed_at": (run.finished_at or run.started_at or run.queued_at).isoformat() if (run.finished_at or run.started_at or run.queued_at) else None,
+            "endpoint_id": [str(value)[:120] for value in (finding.affected_endpoint_ids or []) if value][:20],
+            "hostname": None, "ip_address": None, "port": None, "finding_id": finding.finding_id,
+            "category": finding.category, "title": finding.title, "severity": finding.severity,
+            "observed_status": finding.status, "grade": None, "tls_versions": [], "cipher_suites": [],
+            "evidence": (finding.evidence or "")[:2_000], "recommendation": (finding.remediation or "")[:1_000],
+        })
+    records.sort(key=lambda item: (run_position[uuid.UUID(item["run_id"])], item["record_type"], str(item["endpoint_id"]), item["finding_id"] or ""))
+    total = endpoint_total + finding_total
+    page = records[offset:offset + limit]
+    metadata = {"run_ids": [str(value) for value in run_ids], "total": total, "limit": limit, "offset": offset,
+                "truncated": truncated, "state_semantics": "per-run observations; no cross-run current state or remediation is inferred"}
+    headers = {"X-Orion-Export-Total": str(total), "X-Orion-Export-Truncated": "true" if truncated else "false"}
+    if format == "json":
+        return Response(content=json.dumps({**metadata, "items": page}, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+                        media_type="application/json", headers={**headers, "Content-Disposition": 'attachment; filename="orion-consolidated-report.json"'})
+    output = StringIO(newline="")
+    writer = csv.writer(output, dialect="excel", lineterminator="\r\n")
+    columns = ["record_type", "run_id", "run_name", "run_status", "observed_at", "endpoint_id", "hostname", "ip_address", "port",
+               "finding_id", "category", "title", "severity", "observed_status", "grade", "tls_versions", "cipher_suites", "evidence", "recommendation"]
+    writer.writerow(columns)
+    for record in page:
+        values = [json.dumps(record[column], ensure_ascii=False, separators=(",", ":")) if isinstance(record[column], list) else record[column] for column in columns]
+        writer.writerow([_safe_consolidated_csv_cell(str(value)) if value is not None else "" for value in values])
+    return Response(content=output.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={**headers, "Content-Disposition": 'attachment; filename="orion-consolidated-report.csv"'})
 
 
 @router.get("/certificate-inventory")
