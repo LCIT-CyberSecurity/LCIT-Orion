@@ -12,6 +12,7 @@ from orion_app.services.dns_discovery.lookalike import (
 )
 from orion_app.services.dns_discovery.model import Answer, LookupFailure
 from orion_app.services.dns_discovery.policy import DiscoveryError
+from orion_app.services.dns_discovery import rdap
 
 
 def test_generator_is_bounded_deterministic_and_marks_reason() -> None:
@@ -206,3 +207,94 @@ def test_paused_monitor_does_not_generate_candidates_until_enabled(monkeypatch) 
     enabled = catalog.LookalikeMonitorBody(domain="example.com", authorized=True, enabled=True)
     catalog._lookalike_options(enabled, {})
     assert len(calls) == 1
+
+
+def test_run_monitor_keeps_rdap_off_by_default_even_with_provider() -> None:
+    from orion_app.services.dns_discovery.lookalike import run_monitor
+
+    calls = []
+
+    async def rdap_lookup(domain: str) -> bool:
+        calls.append(domain)
+        return True
+
+    result = asyncio.run(run_monitor("example.com", {"max_candidates": 1}, lookup=FakeLookup(), rdap_fetch=rdap_lookup))
+
+    assert result["sources"]["rdap"] is False
+    assert calls == []
+    assert all(row["rdap_status"] == "not_checked" for row in result["observations"])
+
+
+def test_run_monitor_uses_only_configured_rdap_quota_for_public_candidates() -> None:
+    from orion_app.services.dns_discovery.lookalike import run_monitor
+
+    calls = []
+
+    async def rdap_lookup(domain: str) -> bool:
+        calls.append(domain)
+        return True
+
+    result = asyncio.run(run_monitor(
+        "example.com", {"max_candidates": 3, "rdap_enabled": True, "max_rdap": 1},
+        lookup=FakeLookup(), rdap_fetch=rdap_lookup,
+    ))
+
+    assert result["sources"]["rdap"] is True
+    assert len(calls) == 1
+    assert calls[0].endswith(".com") and calls[0] != "example.com"
+    assert sum(row["rdap_status"] == "registered" for row in result["observations"]) == 1
+
+
+def test_run_monitor_rejects_internal_scope_before_rdap_or_dns() -> None:
+    from orion_app.services.dns_discovery.lookalike import run_monitor
+
+    calls = []
+
+    def rdap_lookup(domain: str) -> bool:
+        calls.append(domain)
+        return True
+
+    lookup = FakeLookup()
+    with pytest.raises(DiscoveryError, match="public domains"):
+        asyncio.run(run_monitor(
+            "internal.local", {"rdap_enabled": True, "max_rdap": 1}, lookup=lookup, rdap_fetch=rdap_lookup,
+        ))
+    assert calls == []
+    assert lookup.queries == 0
+
+
+def test_rdap_uses_iana_bootstrap_and_does_not_follow_redirects() -> None:
+    from httpx import MockTransport, Response
+
+    rdap._BOOTSTRAP_CACHE = None
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        if request.url.host == "data.iana.org":
+            return Response(200, json={"services": [[["com"], ["https://rdap.verisign.com/com/v1/"]]]})
+        return Response(302, headers={"Location": "http://127.0.0.1/admin"})
+
+    with pytest.raises(rdap.RdapLookupError, match="redirects are not followed"):
+        rdap.lookup_domain("example.com", transport=MockTransport(handler))
+
+    assert [request.url.host for request in requests] == ["data.iana.org", "rdap.verisign.com"]
+    assert requests[1].url.path == "/com/v1/domain/example.com"
+    assert requests[1].headers["accept"] == "application/rdap+json, application/json"
+    assert "authorization" not in requests[1].headers and "cookie" not in requests[1].headers
+
+
+def test_rdap_never_contacts_external_service_for_internal_domain() -> None:
+    from httpx import MockTransport, Response
+
+    requests = []
+    with pytest.raises(rdap.RdapLookupError, match="public-domain candidates"):
+        rdap.lookup_domain("internal.local", transport=MockTransport(lambda request: requests.append(request) or Response(200)))
+    assert requests == []
+
+
+def test_rdap_rejects_non_https_or_private_bootstrap_endpoints() -> None:
+    assert rdap._safe_service_url("http://rdap.example.com/") is None
+    assert rdap._safe_service_url("https://127.0.0.1/") is None
+    assert rdap._safe_service_url("https://localhost/") is None
+    assert rdap._safe_service_url("https://rdap.example.com:8443/") is None
