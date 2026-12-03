@@ -263,22 +263,32 @@ def test_run_monitor_rejects_internal_scope_before_rdap_or_dns() -> None:
     assert lookup.queries == 0
 
 
-def test_rdap_uses_iana_bootstrap_and_does_not_follow_redirects() -> None:
+def test_rdap_uses_iana_bootstrap_and_does_not_follow_redirects(monkeypatch) -> None:
     from httpx import MockTransport, Response
 
     rdap._BOOTSTRAP_CACHE = None
     requests = []
+    resolved_hosts = []
+
+    def resolve(host):
+        resolved_hosts.append(host)
+        return ("93.184.216.34",)
+
+    monkeypatch.setattr(rdap, "_lookup_host_addresses", resolve)
 
     def handler(request):
         requests.append(request)
-        if request.url.host == "data.iana.org":
+        if request.headers["host"] == "data.iana.org":
             return Response(200, json={"services": [[["com"], ["https://rdap.verisign.com/com/v1/"]]]})
         return Response(302, headers={"Location": "http://127.0.0.1/admin"})
 
     with pytest.raises(rdap.RdapLookupError, match="redirects are not followed"):
         rdap.lookup_domain("example.com", transport=MockTransport(handler))
 
-    assert [request.url.host for request in requests] == ["data.iana.org", "rdap.verisign.com"]
+    assert [request.url.host for request in requests] == ["93.184.216.34", "93.184.216.34"]
+    assert [request.headers["host"] for request in requests] == ["data.iana.org", "rdap.verisign.com"]
+    assert [request.extensions["sni_hostname"] for request in requests] == ["data.iana.org", "rdap.verisign.com"]
+    assert resolved_hosts == ["data.iana.org", "rdap.verisign.com"]
     assert requests[1].url.path == "/com/v1/domain/example.com"
     assert requests[1].headers["accept"] == "application/rdap+json, application/json"
     assert "authorization" not in requests[1].headers and "cookie" not in requests[1].headers
@@ -298,3 +308,105 @@ def test_rdap_rejects_non_https_or_private_bootstrap_endpoints() -> None:
     assert rdap._safe_service_url("https://127.0.0.1/") is None
     assert rdap._safe_service_url("https://localhost/") is None
     assert rdap._safe_service_url("https://rdap.example.com:8443/") is None
+
+
+@pytest.mark.parametrize(
+    "addresses",
+    [
+        ("93.184.216.34", "10.0.0.8"),
+        ("2606:4700:4700::1111", "fd00::8"),
+        ("::ffff:127.0.0.1",),
+    ],
+)
+def test_rdap_rejects_any_non_global_resolved_address(monkeypatch, addresses) -> None:
+    monkeypatch.setattr(rdap, "_lookup_host_addresses", lambda _host: addresses)
+
+    with pytest.raises(rdap.RdapLookupError, match="non-public address"):
+        rdap._resolve_public_addresses("rdap.example")
+
+
+@pytest.mark.parametrize("address", ["93.184.216.34", "2606:4700:4700::1111"])
+def test_rdap_pins_validated_ipv4_and_ipv6_without_second_resolution(
+    monkeypatch, address
+) -> None:
+    from httpx import Client, MockTransport, Response
+
+    calls = []
+
+    def resolve(host):
+        calls.append(host)
+        return (address,) if len(calls) == 1 else ("10.0.0.8",)
+
+    requests = []
+    monkeypatch.setattr(rdap, "_lookup_host_addresses", resolve)
+    with Client(transport=MockTransport(lambda request: requests.append(request) or Response(200))) as client:
+        with rdap._pinned_stream(client, "GET", "https://rdap.example/rdap/", headers={}) as response:
+            assert response.status_code == 200
+
+    assert calls == ["rdap.example"]
+    assert len(requests) == 1
+    assert requests[0].url.host == address
+    assert requests[0].headers["host"] == "rdap.example"
+    assert requests[0].extensions["sni_hostname"] == "rdap.example"
+
+
+def test_rdap_rejects_mixed_public_and_private_dns_answers_before_connecting(
+    monkeypatch,
+) -> None:
+    from httpx import Client, MockTransport, Response
+
+    requests = []
+    monkeypatch.setattr(rdap, "_lookup_host_addresses", lambda _host: ("93.184.216.34", "127.0.0.1"))
+    with Client(transport=MockTransport(lambda request: requests.append(request) or Response(200))) as client:
+        with pytest.raises(rdap.RdapLookupError, match="non-public address"):
+            with rdap._pinned_stream(client, "GET", "https://rdap.example/", headers={}):
+                pass
+    assert requests == []
+
+
+
+def test_rdap_dns_resolution_collects_both_families_with_absolute_names(monkeypatch) -> None:
+    queries = []
+
+    class Resolver:
+        def __init__(self, *, configure):
+            assert configure is True
+
+        def resolve(self, name, record_type, *, search, lifetime):
+            queries.append((name, record_type, search, lifetime))
+            address = "93.184.216.34" if record_type == "A" else "2606:4700:4700::1111"
+            return [SimpleNamespace(address=address)]
+
+    monkeypatch.setattr(rdap.dns.resolver, "Resolver", Resolver)
+
+    assert rdap._lookup_host_addresses("rdap.example") == ("93.184.216.34", "2606:4700:4700::1111")
+    assert [query[:3] for query in queries] == [
+        ("rdap.example.", "A", False),
+        ("rdap.example.", "AAAA", False),
+    ]
+    assert all(0 < query[3] <= rdap._DNS_LOOKUP_SECONDS for query in queries)
+
+
+def test_rdap_refuses_bootstrap_redirect_without_resolving_location(monkeypatch) -> None:
+    from httpx import MockTransport, Response
+
+    rdap._BOOTSTRAP_CACHE = None
+    resolved = []
+    requests = []
+
+    def resolve(host):
+        resolved.append(host)
+        return ("93.184.216.34",)
+
+    monkeypatch.setattr(rdap, "_lookup_host_addresses", resolve)
+    transport = MockTransport(
+        lambda request: requests.append(request)
+        or Response(307, headers={"Location": "http://127.0.0.1/admin"})
+    )
+
+    with pytest.raises(rdap.RdapLookupError, match="bootstrap redirects are not followed"):
+        rdap.lookup_domain("example.com", transport=transport)
+
+    assert resolved == ["data.iana.org"]
+    assert len(requests) == 1
+    assert requests[0].headers["host"] == "data.iana.org"

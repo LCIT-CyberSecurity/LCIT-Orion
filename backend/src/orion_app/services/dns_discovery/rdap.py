@@ -9,8 +9,11 @@ import ipaddress
 import json
 import threading
 import time
+from contextlib import AbstractContextManager
 from urllib.parse import quote, urlsplit, urlunsplit
 
+import dns.exception
+import dns.resolver
 import httpx
 
 from .lookalike import _ascii_domain
@@ -27,6 +30,68 @@ _BOOTSTRAP_CACHE: tuple[float, dict[str, tuple[str, ...]]] | None = None
 
 class RdapLookupError(RuntimeError):
     """The authoritative RDAP result could not be established safely."""
+
+
+_DNS_LOOKUP_SECONDS = 4.0
+
+
+def _lookup_host_addresses(host: str) -> tuple[str, ...]:
+    """Resolve A and AAAA through the configured DNS servers within one shared deadline."""
+    resolver = dns.resolver.Resolver(configure=True)
+    deadline = time.monotonic() + _DNS_LOOKUP_SECONDS
+    addresses: list[str] = []
+    absolute_host = host.rstrip(".") + "."
+    for record_type in ("A", "AAAA"):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RdapLookupError("RDAP service DNS lookup timed out")
+        try:
+            answer = resolver.resolve(absolute_host, record_type, search=False, lifetime=remaining)
+        except dns.resolver.NoAnswer:
+            continue
+        except dns.exception.DNSException as error:
+            raise RdapLookupError("RDAP service could not be resolved safely") from error
+        addresses.extend(record.address for record in answer)
+    return tuple(dict.fromkeys(addresses))
+
+
+def _resolve_public_addresses(host: str) -> tuple[str, ...]:
+    """Resolve once and reject the whole answer set unless every address is globally routable."""
+    addresses: list[str] = []
+    for value in _lookup_host_addresses(host):
+        try:
+            address = ipaddress.ip_address(value.split("%", 1)[0])
+        except ValueError:
+            raise RdapLookupError("RDAP service resolved to an invalid address") from None
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
+        if not address.is_global:
+            raise RdapLookupError("RDAP service resolved to a non-public address")
+        addresses.append(address.compressed)
+    if not addresses:
+        raise RdapLookupError("RDAP service resolved to no addresses")
+    return tuple(dict.fromkeys(addresses))
+
+
+def _pinned_stream(
+    client: httpx.Client, method: str, url: str, *, headers: dict[str, str]
+) -> AbstractContextManager[httpx.Response]:
+    """Connect to a validated IP while retaining the original HTTP Host and TLS SNI identity."""
+    parts = urlsplit(url)
+    try:
+        host = parts.hostname
+        port = parts.port
+    except ValueError:
+        host = None
+        port = None
+    if parts.scheme != "https" or not host or parts.username or parts.password or port not in (None, 443):
+        raise RdapLookupError("RDAP service URL is invalid")
+
+    address = _resolve_public_addresses(host)[0]
+    pinned_host = f"[{address}]" if ":" in address else address
+    pinned_url = urlunsplit(("https", pinned_host, parts.path, parts.query, ""))
+    request_headers = {**headers, "Host": host}
+    return client.stream(method, pinned_url, headers=request_headers, extensions={"sni_hostname": host})
 
 
 def _safe_service_url(value: str) -> str | None:
@@ -73,8 +138,10 @@ def _bootstrap_services(client: httpx.Client) -> dict[str, tuple[str, ...]]:
             return _BOOTSTRAP_CACHE[1]
         deadline = now + MAX_BOOTSTRAP_SECONDS
         try:
-            with client.stream("GET", BOOTSTRAP_URL, headers={"Accept": "application/json"}) as response:
-                if response.status_code != 200 or response.is_redirect:
+            with _pinned_stream(client, "GET", BOOTSTRAP_URL, headers={"Accept": "application/json"}) as response:
+                if 300 <= response.status_code < 400:
+                    raise RdapLookupError("IANA RDAP bootstrap redirects are not followed")
+                if response.status_code != 200:
                     raise RdapLookupError("IANA RDAP bootstrap is unavailable")
                 raw = _read_limited(response, limit=MAX_BOOTSTRAP_BYTES, deadline=deadline)
             document = json.loads(raw)
@@ -115,8 +182,8 @@ def lookup_domain(domain: str, *, transport: httpx.BaseTransport | None = None) 
                           headers={"Accept": "application/rdap+json, application/json", "User-Agent": "Orion-RDAP-lookup/1.0"}) as client:
             services = _bootstrap_services(client)
             url = _domain_url(canonical, services)
-            with client.stream("GET", url) as response:
-                if response.is_redirect:
+            with _pinned_stream(client, "GET", url, headers={}) as response:
+                if 300 <= response.status_code < 400:
                     raise RdapLookupError("RDAP redirects are not followed")
                 if response.status_code == 200:
                     return True
