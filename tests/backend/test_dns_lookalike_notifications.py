@@ -4,6 +4,7 @@ import uuid
 
 from sqlalchemy import select
 
+from orion_app.config import get_settings
 from orion_app.database import make_engine, make_session_factory
 from orion_app.models import DnsDiscovery, DnsLookalikeMonitor, Notification
 from orion_app.services.dns_discovery.lookalike import generate_candidates
@@ -59,7 +60,7 @@ def test_lookalike_notifications_are_opt_in_and_deduplicated(admin) -> None:
     candidate = generate_candidates(domain, max_candidates=1)[0]["domain"]
     lookup = FixedLookup(candidate)
 
-    settings = __import__("orion_app.config", fromlist=["get_settings"]).get_settings()
+    settings = get_settings()
     factory = make_session_factory(make_engine(settings.database_url, settings.database_password_file))
     try:
         with factory() as db:
