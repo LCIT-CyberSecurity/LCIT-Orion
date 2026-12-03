@@ -8,7 +8,7 @@
 - Configuration initiale locale via console/SSH d'administration ou fichier de réponses protégé; aucune WebUI sur la sonde.
 - IPv4 activée par défaut; IPv6 ne doit pas être activée sur les interfaces de contrôle sans décision et recette explicites.
 - Trois identités séparées : comptes nominatifs d'administrateurs humains, compte système du service et identité TLS de la sonde.
-- Orion central initie les connexions HTTPS de contrôle et d'appairage vers la sonde. La sonde n'établit aucune session de contrôle vers Orion.
+- Orion central initie les connexions HTTPS mTLS de contrôle et d'appairage vers la sonde. La sonde exige un certificat client signé par la PKI interne configurée localement; elle n'établit aucune session de contrôle vers Orion.
 - Les sondes ne lancent des mesures que sur les cibles et périmètres explicitement autorisés.
 
 ## Parcours de provisioning proposé
@@ -46,12 +46,12 @@ Le service ne reçoit pas sudo général, Docker, capacité réseau ou écriture
 ### 5. Appairage initié par Orion
 
 1. L'opérateur vérifie hors bande l'empreinte TLS et renseigne l'adresse IPv4/port dans Orion.
-2. Un administrateur Orion autorisé lance l'appairage; Orion établit HTTPS vers la sonde et vérifie le certificat ainsi que le code éphémère à usage unique.
+2. Un administrateur Orion autorisé lance l'appairage; Orion établit mTLS vers la sonde, la sonde valide la chaîne du certificat client par sa CA interne, Orion vérifie le certificat serveur enregistré, puis fournit le code éphémère à usage unique.
 3. La sonde invalide le code et conserve l'identité opérationnelle minimale; Orion enregistre la sonde et sa zone.
 4. Orion vérifie santé et capacités, puis affiche l'état opérationnel uniquement après succès.
 5. Les événements d'audit contiennent acteur, sonde, résultat et horodatage, jamais les codes ou clés.
 
-Aucun callback, polling vers Orion ni canal de contrôle sortant de la sonde n'est ajouté. Les mesures sortantes vers les cibles autorisées sont un flux distinct.
+Aucun callback, polling vers Orion ni canal de contrôle sortant de la sonde n'est ajouté. Les mesures sortantes vers les cibles autorisées sont un flux distinct. Le certificat client central et sa clé restent hors base, dans des fichiers protégés montés en lecture seule sur les services Orion qui pilotent les sondes; chaque service utilise une identité distincte délivrée par la PKI interne. Les clés privées ne sont jamais copiées sur les sondes. Le code consomme les chemins de configuration sans modifier `compose.yaml`; leur wiring et les mounts sont soumis à approbation d'infrastructure.
 
 ## Révocation et récupération
 
@@ -65,7 +65,7 @@ Aucun callback, polling vers Orion ni canal de contrôle sortant de la sonde n'e
 
 - Deux déploiements Debian 13 isolés : provisioning vierge, redémarrage, configuration IPv4, comptes distincts, santé HTTPS et appairage.
 - Vérification par capture de flux que l'appairage et le pilotage sont uniquement Orion → sonde; aucun flux de contrôle sonde → Orion.
-- Cas négatifs : passerelle incohérente, IPv4 en conflit, DNS indisponible, clé publique invalide, certificat non fiable, code expiré/réutilisé, sonde déjà appairée et tentative d'accès non authentifiée.
+- Cas négatifs : passerelle incohérente, IPv4 en conflit, DNS indisponible, clé publique invalide, certificat serveur non fiable, client sans certificat ou avec chaîne hors CA, code expiré/réutilisé, sonde déjà appairée et tentative d'accès non authentifiée.
 - Révocation depuis Orion, révocation d'un compte SSH, retour arrière réseau local et conservation de la file d'événements.
 - Décisions propriétaire restantes : choix du gestionnaire réseau retenu, source et gestion des certificats, règles de pare-feu, politique des administrateurs, méthode de bootstrap, adresse d'egress Orion autorisée et accès console de récupération.
 

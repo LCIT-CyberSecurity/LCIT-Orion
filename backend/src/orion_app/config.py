@@ -14,7 +14,12 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, model_validator
-from pydantic_settings import BaseSettings, EnvSettingsSource, PydanticBaseSettingsSource, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 MIN_SECRET = 32
 _DEV_SECRETS = frozenset({"", "change-me-to-a-long-random-value", "dev-only-insecure-secret-change-me"})
@@ -78,6 +83,9 @@ class Settings(BaseSettings):
     greenbone_ca_file: str = ""
     greenbone_client_cert_file: str = ""
     greenbone_client_key_file: str = ""
+    # Mutual-TLS identity used for Orion-initiated probe control and pairing.
+    probe_client_certificate_file: str = ""
+    probe_client_private_key_file: str = ""
     graph_client_secret_file: str = ""
     # Overridable only so tests can point at a mock; defaults are the public Microsoft endpoints.
     graph_login_url: str = "https://login.microsoftonline.com"

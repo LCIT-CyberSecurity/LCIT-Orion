@@ -20,6 +20,7 @@ CONFIG_FIELDS = {
     "port",
     "certificate_file",
     "private_key_file",
+    "client_ca_file",
     "state_dir",
     "allowed_networks",
     "token_hash",
@@ -91,10 +92,12 @@ def load_config(path: Path) -> dict[str, Any]:
         state_dir = Path(config["state_dir"])
         certificate = Path(config["certificate_file"])
         private_key = Path(config["private_key_file"])
+        client_ca_file = Path(config["client_ca_file"])
         if (
             not state_dir.is_absolute()
             or not certificate.is_absolute()
             or not private_key.is_absolute()
+            or not client_ca_file.is_absolute()
         ):
             raise ValueError
         if not isinstance(config.get("token_hash", ""), str) or not isinstance(
@@ -121,6 +124,17 @@ def load_config(path: Path) -> dict[str, Any]:
             )
         if private and file_info.st_mode & 0o077:
             raise ValueError("probe private key permissions are too broad")
+    try:
+        ca_info = client_ca_file.lstat()
+    except OSError:
+        raise ValueError("probe client CA file is unavailable") from None
+    if (
+        not stat.S_ISREG(ca_info.st_mode)
+        or ca_info.st_uid != os.getuid()
+        or ca_info.st_mode & 0o022
+        or not os.access(client_ca_file, os.R_OK)
+    ):
+        raise ValueError("probe client CA file must be regular, service-owned and readable")
     return {
         **config,
         "listen_address": address,
@@ -128,6 +142,7 @@ def load_config(path: Path) -> dict[str, Any]:
         "state_dir": state_dir,
         "certificate_file": certificate,
         "private_key_file": private_key,
+        "client_ca_file": client_ca_file,
         "workers": workers,
         "allow_l2_discovery": allow_l2_discovery,
     }
@@ -154,6 +169,7 @@ def main() -> None:
         config["port"],
         str(config["certificate_file"]),
         str(config["private_key_file"]),
+        str(config["client_ca_file"]),
         agent,
     )
 

@@ -23,15 +23,22 @@ from orion_app.models import (
 )
 from orion_app.services.planner import PlanError, validate_remote_probe_selection
 from orion_app.services.remote_probe_runs import (
+    _client,
     _host_discovery_observations,
     _ports,
     _remote_exposure_report_rows,
-    remote_exposure_rows_for_targets,
     _task_payload,
+    remote_exposure_rows_for_targets,
 )
 from orion_app.workers import worker
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
+
+
+def test_remote_probe_client_fails_closed_without_central_mtls_identity() -> None:
+    probe = SimpleNamespace(encrypted_token="encrypted-credential")
+    with pytest.raises(ValueError, match="mTLS identity"):
+        _client(probe, SimpleNamespace())
 
 
 def test_remote_tls_ports_are_explicit_and_bounded() -> None:

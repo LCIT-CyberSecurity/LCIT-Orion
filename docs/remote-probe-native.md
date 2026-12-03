@@ -1,6 +1,6 @@
 # Installation native de la sonde Orion
 
-La sonde expose une API HTTPS appelée par Orion central. Elle n'établit aucune connexion de contrôle vers le central. Les connexions sortantes de mesure restent limitées aux cibles et ports autorisés, validés localement dans le CIDR affecté à la sonde.
+La sonde expose une API HTTPS mTLS appelée uniquement par Orion central. Elle n'établit aucune connexion de contrôle vers le central. Les connexions sortantes de mesure restent limitées aux cibles et ports autorisés, validés localement dans le CIDR affecté à la sonde.
 
 > **État du lot :** un constructeur `.deb` est disponible sous `ops/package/` et un paquet de laboratoire a été construit/signé. Cette signature n'est pas une signature de publication officielle. L'installation et le démarrage réels sur un hôte Debian 13 vierge restent `NOT RUN`.
 
@@ -9,7 +9,8 @@ La sonde expose une API HTTPS appelée par Orion central. Elle n'établit aucune
 - Debian 13 minimal, architecture amd64 ou arm64.
 - Paquet Orion Probe installé depuis une version approuvée du projet.
 - Le paquet fournit `iputils-ping` pour les tâches de découverte ICMP. Les moteurs TLS, SSH et IPsec restent fournis par `nmap`, `ssh-audit` et `ike-scan`; seules les capacités dont les exécutables requis sont présents sont annoncées.
-- Un certificat serveur HTTPS et sa clé privée provisionnés hors bande. Le certificat et la clé doivent appartenir à `orion-probe`; mode `0600` pour la clé.
+- Un certificat serveur HTTPS et sa clé privée, plus un bundle CA dédié aux certificats clients Orion, provisionnés hors bande. Les fichiers doivent appartenir à `orion-probe`; mode `0600` pour les clés privées et accès en lecture seule pour le bundle CA.
+- Chaque service central qui pilote les sondes doit utiliser une identité mTLS distincte par fichier protégé configuré via `ORION_PROBE_CLIENT_CERTIFICATE_FILE` et `ORION_PROBE_CLIENT_PRIVATE_KEY_FILE`. La PKI doit n'émettre ces identités qu'aux services Orion autorisés; aucune clé privée centrale n'est copiée sur une sonde.
 - Règle de pare-feu autorisant l'adresse egress réelle d'Orion central vers le port d'écoute de cette sonde. L'authentification API et la vérification TLS restent obligatoires en complément.
 
 ## Construire le paquet Debian
@@ -50,6 +51,7 @@ Créer `/etc/orion-probe/config.json`, propriétaire `root:orion-probe`, mode `0
   "port": 9443,
   "certificate_file": "/etc/orion-probe/tls.crt",
   "private_key_file": "/etc/orion-probe/tls.key",
+  "client_ca_file": "/etc/orion-probe/orion-client-ca.pem",
   "state_dir": "/var/lib/orion-probe",
   "allowed_networks": ["10.20.0.0/16"],
   "token_hash": "",
@@ -61,6 +63,10 @@ Créer `/etc/orion-probe/config.json`, propriétaire `root:orion-probe`, mode `0
 ```
 
 Le code temporaire doit être généré aléatoirement, transmis à Orion par un canal approuvé, haché avec SHA-256 avant stockage, et expirer rapidement. Le jumelage le consomme une seule fois et écrit le hash du jeton dans le répertoire d'état privé. Ne pas placer un code de jumelage, un jeton en clair ou une clé privée dans le fichier de configuration, les journaux, Jira ou Git. En production, retirer le code de jumelage et conserver uniquement le hash du jeton révocable.
+
+L'API sonde exige un certificat client signé par l'autorité interne configurée dans `client_ca_file`, y compris pour le premier appairage. Le bearer token ou le code à usage unique restent des contrôles applicatifs supplémentaires; ils ne remplacent pas mTLS. Orion présente son identité via les deux chemins de certificats ci-dessus et vérifie toujours le certificat serveur enregistré de chaque sonde. Une absence de certificat client ou une chaîne hors de l'autorité approuvée entraîne un échec TLS avant traitement HTTP. Les chemins/montages réels, la distribution et la rotation CA doivent être approuvés avant déploiement.
+
+Le code consomme ces chemins côté API et worker mais ne modifie pas `compose.yaml` ni les mounts Docker. Leur passage comme variables et le montage read-only de certificats propres à chaque service attendent une approbation d'infrastructure.
 
 La révocation depuis Orion bloque immédiatement les opérations centrales puis envoie
 une commande HTTPS authentifiée à la sonde. Celle-ci persiste son état révoqué,

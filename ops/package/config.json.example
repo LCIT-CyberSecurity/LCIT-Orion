@@ -3,6 +3,7 @@
   "port": 9443,
   "certificate_file": "/etc/orion-probe/tls.crt",
   "private_key_file": "/etc/orion-probe/tls.key",
+  "client_ca_file": "/etc/orion-probe/orion-client-ca.pem",
   "state_dir": "/var/lib/orion-probe",
   "allowed_networks": ["10.20.0.0/16"],
   "token_hash": "",

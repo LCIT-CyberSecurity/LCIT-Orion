@@ -178,9 +178,21 @@ def _ports(spec: str, kind: str) -> list[int]:
 def _client(probe: RemoteProbe, settings) -> ProbeClient:
     if not probe.encrypted_token:
         raise ValueError("selected probe is not paired")
+    client_certificate = getattr(settings, "probe_client_certificate_file", "")
+    client_private_key = getattr(settings, "probe_client_private_key_file", "")
+    if not client_certificate or not client_private_key:
+        raise ValueError("central mTLS identity is unavailable")
     try:
         token = greenbone.credential_cipher(settings).decrypt(probe.encrypted_token.encode("ascii")).decode("utf-8")
-        return ProbeClient(probe.address, probe.api_port, probe.certificate_pem, probe.certificate_sha256, token)
+        return ProbeClient(
+            probe.address,
+            probe.api_port,
+            probe.certificate_pem,
+            probe.certificate_sha256,
+            token,
+            client_certificate_file=client_certificate,
+            client_private_key_file=client_private_key,
+        )
     except (greenbone.GreenboneError, InvalidToken, ValueError, UnicodeError, ssl.SSLError):
         raise ValueError("probe credentials or TLS identity are unavailable") from None
 

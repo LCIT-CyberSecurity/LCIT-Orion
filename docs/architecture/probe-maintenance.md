@@ -7,6 +7,7 @@
 - Orion Probe est actuellement empaquetable au format Debian et utilise une unité systemd native sous Debian.
 - Le service tourne sous un compte dédié non privilégié; les secrets de configuration et la clé TLS sont hors dépôt.
 - Orion central initie le contrôle et les opérations de gestion vers la sonde.
+- Le canal de contrôle s'appuie sur mTLS avec certificats de la PKI interne; le bearer token applicatif reste une seconde barrière. La rotation et la distribution des identités restent des opérations explicitement autorisées.
 - Les mises à jour ne sont pas validées sur un hôte Debian 13 vierge. Aucune clé officielle de signature, dépôt de production ni politique de déploiement n'est établie.
 - Le laboratoire Docker systemd n'a pas démarré systemd sous les profils de sécurité conservés; aucune affirmation de recette native n'en découle.
 

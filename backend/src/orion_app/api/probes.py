@@ -92,6 +92,10 @@ def _probe_out(probe: RemoteProbe) -> dict:
 def _client(
     probe: RemoteProbe, settings, *, token_required: bool = True
 ) -> ProbeClient:
+    client_certificate = getattr(settings, "probe_client_certificate_file", "")
+    client_private_key = getattr(settings, "probe_client_private_key_file", "")
+    if not client_certificate or not client_private_key:
+        raise HTTPException(503, "Probe mutual-TLS identity is unavailable")
     token = ""
     if token_required:
         if not probe.encrypted_token:
@@ -111,6 +115,8 @@ def _client(
             probe.certificate_pem,
             probe.certificate_sha256,
             token,
+            client_certificate_file=client_certificate,
+            client_private_key_file=client_private_key,
         )
     except ValueError:
         raise HTTPException(503, "Probe identity configuration is invalid") from None

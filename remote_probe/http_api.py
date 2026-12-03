@@ -181,15 +181,22 @@ class ProbeRequestHandler(BaseHTTPRequestHandler):
 
 
 def create_https_server(
-    host: str, port: int, certificate: str, private_key: str, agent: ProbeAgent
+    host: str,
+    port: int,
+    certificate: str,
+    private_key: str,
+    client_ca_file: str,
+    agent: ProbeAgent,
 ) -> ThreadingHTTPServer:
-    """Create an IPv4-only TLS 1.2+ server; TLS identity provisioning stays local to Debian setup."""
+    """Create an IPv4-only TLS 1.2+ mutual-TLS server for Orion-initiated control."""
     address = ipaddress.ip_address(host)
     if address.version != 4 or not 1 <= port <= 65535:
         raise ValueError("probe listener must use an IPv4 address and valid TCP port")
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(certificate, private_key)
+    context.load_verify_locations(cafile=client_ca_file)
+    context.verify_mode = ssl.CERT_REQUIRED
     server = _Server((str(address), port), ProbeRequestHandler, agent)
     server.socket = context.wrap_socket(server.socket, server_side=True)
     return server

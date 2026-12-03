@@ -6,8 +6,11 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import os
 import ssl
+import stat
 import uuid
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -31,6 +34,8 @@ class ProbeClient:
         certificate_sha256: str,
         token: str = "",
         *,
+        client_certificate_file: str,
+        client_private_key_file: str,
         timeout_seconds: float = 5.0,
     ) -> None:
         ip = ipaddress.ip_address(address)
@@ -46,8 +51,29 @@ class ProbeClient:
         expected = certificate_sha256.lower().replace(":", "")
         if len(expected) != 64 or not hmac.compare_digest(actual_fingerprint, expected):
             raise ValueError("registered probe certificate fingerprint does not match")
+        client_certificate = Path(client_certificate_file)
+        client_private_key = Path(client_private_key_file)
+        if not client_certificate.is_absolute() or not client_private_key.is_absolute():
+            raise ValueError("central mTLS identity paths must be absolute")
+        try:
+            cert_info = client_certificate.lstat()
+            key_info = client_private_key.lstat()
+        except OSError:
+            raise ValueError("central mTLS identity files are unavailable") from None
+        if (
+            not stat.S_ISREG(cert_info.st_mode)
+            or not stat.S_ISREG(key_info.st_mode)
+            or not os.access(client_certificate, os.R_OK)
+            or not os.access(client_private_key, os.R_OK)
+            or key_info.st_mode & 0o077
+        ):
+            raise ValueError("central mTLS identity files have unsafe permissions")
         context = ssl.create_default_context(cadata=certificate_pem)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
+        try:
+            context.load_cert_chain(str(client_certificate), str(client_private_key))
+        except (OSError, ssl.SSLError):
+            raise ValueError("central mTLS identity is invalid") from None
         self.base_url = f"https://{ip}:{port}"
         self.token = token
         self._client = httpx.Client(
