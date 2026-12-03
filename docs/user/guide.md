@@ -27,6 +27,10 @@ Everyone signed in can read shared results; only an object's owner (or an operat
    with asset, port, product/version, state, source and observation time. Filters do not start a scan; filtered or
    missing observations do not establish that a service is absent. A partial-source notice is shown when the
    underlying inventory observation cap is reached.
+   **Crypto posture** lists protocol-specific TLS, SSH and IPsec observations from existing runs. Each protocol keeps
+   its own grade/verdict and status; the page does not calculate a combined score. A protocol disabled in a run is
+   marked **not tested**, while an enabled protocol with no stored result is marked **no observation recorded**—neither
+   label implies that a service is absent. Results link to their source scan and are bounded/paginated.
 2. **Scans → Scans → New scan**: pick targets/groups, a *technical profile* (how to scan), one or more
    *policies* (what is acceptable; the latest published version is used), a report template, tags and SI. Optional
    mail-security checks are disabled by default; details and limits are described in [Mail security checks](mail-security.md).

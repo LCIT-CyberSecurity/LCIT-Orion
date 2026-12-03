@@ -129,6 +129,69 @@ def list_runs(mine: bool = False, status: str | None = None, definition_id: uuid
     return [run_out(r) for r in db.execute(stmt).scalars()]
 
 
+@router.get("/crypto-posture")
+def crypto_posture(
+    q: str = Query(default="", max_length=200),
+    protocol: Literal["tls", "ssh", "ipsec"] | None = None,
+    si: uuid.UUID | None = None, mine: bool = False,
+    limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0, le=10_000),
+    db: DbSession = Depends(get_db), user: User = Depends(auditor),
+) -> dict:
+    """List protocol-specific persisted results without deriving a common score or probing hosts."""
+    stmt = results.filter_runs(select(ScanRun), db, mine_of=user if mine else None, si=si)
+    if q:
+        escaped_q = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped_q}%"
+        stmt = stmt.where(or_(
+            ScanRun.name.ilike(pattern, escape="\\"),
+            ScanRun.id.in_(select(RunEndpoint.run_id).where(or_(RunEndpoint.hostname.ilike(pattern, escape="\\"), RunEndpoint.ip_address.ilike(pattern, escape="\\")))),
+            ScanRun.id.in_(select(RunSshObservation.run_id).where(RunSshObservation.target.ilike(pattern, escape="\\"))),
+            ScanRun.id.in_(select(RunIpsecObservation.run_id).where(RunIpsecObservation.target.ilike(pattern, escape="\\"))),
+        ))
+    total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+    selected_runs = db.execute(stmt.order_by(ScanRun.queued_at.desc(), ScanRun.id.desc()).offset(offset).limit(limit)).scalars().all()
+    run_ids = [run.id for run in selected_runs]
+    result: dict[str, dict] = {str(run.id): {"run_id": str(run.id), "run_name": run.name,
+        "run_status": run.status, "observed_at": run.finished_at or run.started_at or run.queued_at,
+        "protocols": {}} for run in selected_runs}
+
+    protocol_specs = {
+        "tls": (RunEndpoint, lambda row: {"target": row.hostname or row.ip_address or row.endpoint_id,
+            "port": row.port, "status": "observed" if row.grade or row.compliance_status else "indeterminate",
+            "grade": row.grade or None, "crypto_grade": (row.contextual_risk or {}).get("crypto_grade"),
+            "compliance_status": row.compliance_status or None}),
+        "ssh": (RunSshObservation, lambda row: {"target": row.target, "port": row.port,
+            "status": row.status, "verdict": row.verdict}),
+        "ipsec": (RunIpsecObservation, lambda row: {"target": row.target, "port": row.port,
+            "status": row.status, "verdict": row.verdict, "ike_version": row.ike_version,
+            "proposal": row.proposal or {}}),
+    }
+    observations_truncated = False
+    for name in ((protocol,) if protocol else ("tls", "ssh", "ipsec")):
+        model, serialize = protocol_specs[name]
+        counts = {str(run_id): count for run_id, count in db.execute(
+            select(model.run_id, func.count()).where(model.run_id.in_(run_ids)).group_by(model.run_id)
+        ).all()} if run_ids else {}
+        rows = db.execute(select(model).where(model.run_id.in_(run_ids)).order_by(model.run_id, model.id).limit(1000)).scalars().all() if run_ids else []
+        grouped: dict[str, list[dict]] = {}
+        for row in rows:
+            grouped.setdefault(str(row.run_id), []).append(serialize(row))
+        for run in selected_runs:
+            run_key = str(run.id)
+            enabled = name in ((run.config_snapshot or {}).get("enabled_controls") or
+                               [(run.config_snapshot or {}).get("control_type", "tls")])
+            values = grouped.get(run_key, [])
+            count = counts.get(run_key, 0)
+            is_truncated = count > len(values)
+            observations_truncated |= is_truncated
+            result[run_key]["protocols"][name] = {
+                "enabled": enabled, "state": "observed" if values else "no_observation_recorded" if enabled else "not_tested",
+                "count": count, "truncated": is_truncated, "observations": values,
+            }
+    return {"items": list(result.values()), "total": total, "limit": limit, "offset": offset,
+            "observations_truncated": observations_truncated}
+
+
 @router.get("/scan-runs/search")
 def search_runs(
     q: str = Query(default="", max_length=200),
