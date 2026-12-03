@@ -1,4 +1,4 @@
-import { Download, Pencil, Plus, Radar, Trash2, Upload } from "lucide-react";
+import { Download, Eye, Pencil, Plus, Radar, Trash2, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
@@ -9,6 +9,8 @@ import { DiscoveriesTab, DnsDiscoveryDialog } from "../components/DnsDiscovery";
 import { DnsLookalikeMonitors } from "../components/DnsLookalikeMonitors";
 import { NetworkDiscovery } from "../components/NetworkDiscovery";
 import { InventoryServices } from "../components/InventoryServices";
+import { CryptoPosture } from "../components/CryptoPosture";
+import { AssetTechnicalDetail } from "../components/AssetTechnicalDetail";
 import { EndpointExposureEditor } from "../components/EndpointExposureEditor";
 import { CheckList, ConfirmButton, Empty, ErrorNote, Note, PageHeader, TagList, TagsInput, useLoad } from "../components/common";
 import { Badge } from "../components/ui/badge";
@@ -221,6 +223,7 @@ export default function Targets() {
   const [origin, setOrigin] = useState("");                       // "" | "dns": targets a discovery has seen
   const [imported, setImported] = useState("");                   // a discovery id: only the targets that import processed
   const [prov, setProv] = useState<Target | undefined>();
+  const [detailTargetId, setDetailTargetId] = useState<string>();
   const [discoverId, setDiscoverId] = useState<string | undefined>(requestedDiscovery ?? undefined);
   const [discoveries, setDiscoveries] = useState(0);
   const [dialog, setDialog] = useState<"target" | "import" | "group" | "discover" | null>(requestedDiscovery ? "discover" : null);
@@ -287,7 +290,7 @@ export default function Targets() {
       <ErrorNote error={err} />
       {(requestedTarget || requestedGroup) && linkNote && <Note tone="warning" className="mb-3">{t(linkNote === "readOnly" ? (requestedGroup ? "group.linkReadOnly" : "target.linkReadOnly") : (requestedGroup ? "group.linkNotFound" : "target.linkNotFound"))}</Note>}
       <Tabs value={selectedTab} onValueChange={setSelectedTab}>
-        <TabsList><TabsTrigger value="targets">{t("targets.targets")}</TabsTrigger><TabsTrigger value="services">{t("inventory.services.title" as never)}</TabsTrigger><TabsTrigger value="groups">{t("targets.groups")}</TabsTrigger><TabsTrigger value="dns">{t("dd.tab")}</TabsTrigger>{atLeast("OPERATOR") && <TabsTrigger value="network-discovery">{t("map.snmp.title")}</TabsTrigger>}<TabsTrigger value="si">{t("targets.si")}</TabsTrigger><TabsTrigger value="tags">{t("targets.tags")}</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="targets">{t("targets.targets")}</TabsTrigger><TabsTrigger value="services">{t("inventory.services.title" as never)}</TabsTrigger><TabsTrigger value="crypto-posture">{t("cryptoPosture.title" as never)}</TabsTrigger><TabsTrigger value="groups">{t("targets.groups")}</TabsTrigger><TabsTrigger value="dns">{t("dd.tab")}</TabsTrigger>{atLeast("OPERATOR") && <TabsTrigger value="network-discovery">{t("map.snmp.title")}</TabsTrigger>}<TabsTrigger value="si">{t("targets.si")}</TabsTrigger><TabsTrigger value="tags">{t("targets.tags")}</TabsTrigger></TabsList>
         <TabsContent value="targets">
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <Input aria-label={t("action.search")} placeholder={t("action.search")} className="w-56" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -319,11 +322,12 @@ export default function Targets() {
             <Table><thead><tr><Th>{t("target.name")}</Th><Th>{t("col.type")}</Th><Th>{t("target.ports")}</Th><Th>{t("col.tags")}</Th><Th>{t("col.si")}</Th><Th /></tr></thead>
               <tbody>{targets.data.items.map((x) => (
                 <tr key={x.id}><Td className="font-medium">{x.name || x.value}<div className="text-xs font-normal text-muted">{x.name ? x.value : ""}{x.name && x.description ? " · " : ""}{x.description}</div></Td><Td><Badge>{t(`target.kind.${x.kind}` as never)}</Badge></Td><Td>{x.ports || "—"}</Td><Td><TagList tags={x.tags} />{x.dns && <button type="button" className="mt-1 block" title={`${x.dns.created ? t("target.prov.created") : t("target.prov.enriched")} · ${x.dns.domains.join(", ")}`} aria-label={`${t("target.prov.title")} ${x.value}`} onClick={() => setProv(x)}><Badge tone={x.dns.created ? "success" : "neutral"}>DNS</Badge></button>}</Td><Td className="text-xs">{x.si_ids.map(siName).join(", ")}</Td>
-                  <Td>{own(x.owner_id) && <div className="flex justify-end gap-2"><Button size="sm" variant="outline" aria-label={t("action.edit")} onClick={() => { setEditT(x); setDialog("target"); }}><Pencil /></Button><ConfirmButton variant="outline" label={<Trash2 className="size-4" />} confirm={t("confirm.delete")} onConfirm={remove(`/targets/${x.id}`, targets.reload)} /></div>}</Td></tr>
+                  <Td><div className="flex justify-end gap-2"><Button size="sm" variant="outline" aria-label={`${t("inventory.asset.open" as never)} ${x.name || x.value}`} onClick={() => setDetailTargetId(x.id)}><Eye /></Button>{own(x.owner_id) && <><Button size="sm" variant="outline" aria-label={t("action.edit")} onClick={() => { setEditT(x); setDialog("target"); }}><Pencil /></Button><ConfirmButton variant="outline" label={<Trash2 className="size-4" />} confirm={t("confirm.delete")} onConfirm={remove(`/targets/${x.id}`, targets.reload)} /></>}</div></Td></tr>
               ))}</tbody></Table>
           ) : <Empty>{t("target.none")}</Empty>}</Card>
         </TabsContent>
         <TabsContent value="services"><InventoryServices /></TabsContent>
+        <TabsContent value="crypto-posture"><CryptoPosture /></TabsContent>
         <TabsContent value="groups">
           <div className="mb-3 flex justify-end"><Button onClick={() => { setEditG(undefined); setDialog("group"); }}><Plus />{t("group.new")}</Button></div>
           <Card>{groups.data?.length ? (
@@ -349,6 +353,7 @@ export default function Targets() {
       {dialog === "target" && systems.data && <TargetDialog enableRows initial={editT} systems={systems.data} onClose={closeLinked} onSaved={() => { void targets.reload(); void tags.reload(); }} />}
       {dialog === "discover" && <DnsDiscoveryDialog resumeId={discoverId} onClose={closeDiscovery} onDone={() => { void targets.reload(); void groups.reload(); void tags.reload(); }} onViewTargets={(id) => { setOrigin(""); setQ(""); setTag(""); setSi(""); setMine(false); setImported(id); }} />}
       {prov && <ProvenanceDialog target={prov} onClose={() => setProv(undefined)} />}
+      {detailTargetId && <AssetTechnicalDetail targetId={detailTargetId} onClose={() => setDetailTargetId(undefined)} />}
       {dialog === "import" && <ImportDialog onClose={() => setDialog(null)} onDone={() => { void targets.reload(); }} />}
       {dialog === "group" && systems.data && <GroupDialog initial={editG} targets={groupTargets ?? targets.data?.items ?? []} systems={systems.data} onClose={closeLinked} onSaved={() => void groups.reload()} />}
     </>

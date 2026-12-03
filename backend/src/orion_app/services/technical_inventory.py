@@ -77,9 +77,12 @@ def _relations(db: DbSession, target_ids: list[uuid.UUID]) -> tuple[dict, dict, 
 
 
 def _query(kind: str, q: str, tag: str | None, si: uuid.UUID | None,
-           group_id: uuid.UUID | None, zone_id: uuid.UUID | None):
+           group_id: uuid.UUID | None, zone_id: uuid.UUID | None,
+           target_id: uuid.UUID | None = None):
     if kind == "target":
         stmt = select(Target)
+        if target_id:
+            stmt = stmt.where(Target.id == target_id)
         if q:
             needle = f"%{q.replace('%', '').replace('_', '')}%"
             stmt = stmt.where(or_(Target.name.ilike(needle), Target.value.ilike(needle)))
@@ -99,6 +102,8 @@ def _query(kind: str, q: str, tag: str | None, si: uuid.UUID | None,
         return stmt.order_by(func.lower(func.coalesce(func.nullif(Target.name, ""), Target.value)), Target.id)
 
     stmt = select(NetworkDevice)
+    if target_id:
+        stmt = stmt.where(NetworkDevice.target_id == target_id)
     if q:
         needle = f"%{q.replace('%', '').replace('_', '')}%"
         stmt = stmt.where(or_(NetworkDevice.name.ilike(needle), NetworkDevice.ip_address.ilike(needle)))
@@ -179,10 +184,10 @@ def _observation(row: Any, run: Any, target: Target, aliases: set[str], probe_id
 
 def list_assets(db: DbSession, *, kind: str, q: str, tag: str | None, si: uuid.UUID | None,
                 group_id: uuid.UUID | None, zone_id: uuid.UUID | None, probe_id: uuid.UUID | None,
-                limit: int, offset: int) -> dict[str, Any]:
+                limit: int, offset: int, target_id: uuid.UUID | None = None) -> dict[str, Any]:
     kinds = ("target", "device") if kind == "all" else (kind,)
     cap = offset + limit
-    queries = {item: _query(item, q, tag, si, group_id, zone_id) for item in kinds}
+    queries = {item: _query(item, q, tag, si, group_id, zone_id, target_id) for item in kinds}
     totals = {item: db.scalar(select(func.count()).select_from(query.order_by(None).subquery())) or 0
               for item, query in queries.items()}
     targets = db.execute(queries["target"].limit(cap)).scalars().all() if "target" in queries else []
@@ -329,36 +334,57 @@ def list_assets(db: DbSession, *, kind: str, q: str, tag: str | None, si: uuid.U
 
 
 def list_services(db: DbSession, *, q: str, protocol: str | None, port: int | None,
-                  target_id: uuid.UUID | None, limit: int, offset: int) -> dict[str, Any]:
+                  target_id: uuid.UUID | None, os_query: str, technology_query: str,
+                  status: str | None, si_id: uuid.UUID | None, zone_id: uuid.UUID | None,
+                  limit: int, offset: int) -> dict[str, Any]:
     """List only service observations already attached by the normalized inventory adapter."""
-    assets = list_assets(db, kind="all", q="", tag=None, si=None, group_id=None, zone_id=None,
+    assets = list_assets(db, kind="all", q="", tag=None, si=si_id, group_id=None, zone_id=zone_id,
                          probe_id=None, limit=MAX_CATALOG_ASSETS, offset=0)
     needle = q.strip().casefold()
+    os_needle = os_query.strip().casefold()
+    technology_needle = technology_query.strip().casefold()
     rows: list[dict[str, Any]] = []
     all_service_rows: list[dict[str, Any]] = []
     for asset in assets["items"]:
         if target_id and asset["id"] != str(target_id):
+            continue
+        if si_id and str(si_id) not in asset.get("si_ids", []):
+            continue
+        if zone_id and str(zone_id) not in {str(zone.get("id")) for zone in asset.get("zones", [])}:
             continue
         for observation in asset["observations"]:
             transport = str(observation.get("protocol") or "").casefold()
             if transport not in {"tcp", "udp"}:
                 continue
             value = observation.get("value") or {}
+            properties = asset.get("properties") or {}
+            observed_os = " ".join(str(value.get(key) or "") for key in ("os", "os_guess"))
+            asset_os = str(properties.get("operating_system") or properties.get("os") or "")
+            if os_needle and os_needle not in f"{observed_os} {asset_os}".casefold():
+                continue
+            technologies = " ".join(
+                [str(value.get(key) or "") for key in ("technology", "service", "product", "version")]
+                + [str(properties.get(key) or "") for key in ("technology", "device_type", "model")]
+            )
+            if technology_needle and technology_needle not in technologies.casefold():
+                continue
             searchable = " ".join([asset["name"], *asset["aliases"], transport,
                                    str(observation.get("port") or ""),
                                    *(str(value.get(key) or "") for key in ("service", "product", "version", "technology"))])
             item = {"asset_id": asset["id"], "asset_kind": asset["kind"], "asset_name": asset["name"],
-                         "run_id": observation.get("run_id"),
-                         "aliases": asset["aliases"], "protocol": transport, "port": observation.get("port"),
-                         "value": value, "status": observation["status"], "source": observation["source"],
-                         "origin": observation["origin"], "probe_ids": observation["probe_ids"],
-                         "observed_at": observation["observed_at"], "confidence": observation["confidence"],
-                         "method": observation["method"], "identity_ambiguous": observation["identity_ambiguous"],
-                         "coverage": observation["coverage"], "searchable": searchable}
+                    "run_id": observation.get("run_id"),
+                    "aliases": asset["aliases"], "protocol": transport, "port": observation.get("port"),
+                    "value": value, "status": observation["status"], "source": observation["source"],
+                    "origin": observation["origin"], "probe_ids": observation["probe_ids"],
+                    "observed_at": observation["observed_at"], "confidence": observation["confidence"],
+                    "method": observation["method"], "identity_ambiguous": observation["identity_ambiguous"],
+                    "coverage": observation["coverage"], "searchable": searchable}
             all_service_rows.append(item)
             if protocol and transport != protocol:
                 continue
             if port is not None and observation.get("port") != port:
+                continue
+            if status and str(observation.get("status", "unknown")).casefold() != status:
                 continue
             if needle and needle not in searchable.casefold():
                 continue
@@ -367,6 +393,7 @@ def list_services(db: DbSession, *, q: str, protocol: str | None, port: int | No
     # Conflicts compare only rows tied to the same explicit inventory identity. Ambiguous
     # aliases remain visible but are never combined into a synthetic asset-level conclusion.
     observed_values: dict[str, dict[str, dict[str, list[dict[str, Any]]]]] = {}
+    truncated_conflicts: set[str] = set()
     for row in all_service_rows:
         if row["identity_ambiguous"]:
             continue
@@ -385,7 +412,6 @@ def list_services(db: DbSession, *, q: str, protocol: str | None, port: int | No
                 else:
                     truncated_conflicts.add(row["asset_id"])
     conflicts_by_asset: dict[str, dict[str, list[dict[str, Any]]]] = {}
-    truncated_conflicts: set[str] = set()
     for asset_id, properties in observed_values.items():
         for key, values in properties.items():
             if len(values) < 2:

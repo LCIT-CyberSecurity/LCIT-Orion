@@ -47,6 +47,13 @@ export interface RunCoverage { available: boolean; as_of: string | null; run_sta
 export interface InventoryConflictEvidence { value: string; observations: { source: string; method: string; run_id: string | null; observed_at: string | null; confidence: number | null }[] }
 export interface InventoryService { asset_id: string; asset_kind: "target" | "device"; asset_name: string; run_id: string | null; aliases: string[]; protocol: "tcp" | "udp"; port: number | null; value: Record<string, string>; status: string; source: string; origin: string; probe_ids: string[]; observed_at: string | null; confidence: number | null; method: string; identity_ambiguous: boolean; coverage: string; conflicts: Record<string, InventoryConflictEvidence[]>; conflicts_truncated: boolean }
 export interface InventoryServicesPage { items: InventoryService[]; pagination: { total: number; limit: number; offset: number; catalog_truncated: boolean } }
+export type CryptoProtocol = "tls" | "ssh" | "ipsec";
+export interface CryptoPostureObservation { target: string; port: string | number; status: string; grade?: string | null; crypto_grade?: string | null; compliance_status?: string | null; verdict?: string | null; ike_version?: string; proposal?: Record<string, unknown> }
+export interface CryptoPostureProtocol { enabled: boolean; state: "observed" | "not_tested" | "no_observation_recorded"; count: number; truncated: boolean; observations: CryptoPostureObservation[] }
+export interface CryptoPostureRun { run_id: string; run_name: string; run_status: string; observed_at: string | null; protocols: Partial<Record<CryptoProtocol, CryptoPostureProtocol>> }
+export interface CryptoPosturePage { items: CryptoPostureRun[]; total: number; limit: number; offset: number; observations_truncated: boolean }
+export interface TechnicalObservation { protocol: string; port: number | null; value: Record<string, string>; status: string; source: string; origin: string; probe_ids: string[]; observed_at: string | null; confidence: number | null; method: string; identity_ambiguous: boolean; coverage: string }
+export interface TechnicalAsset { id: string; kind: "target" | "device"; name: string; aliases: string[]; properties: Record<string, string | string[]>; tags: string[]; si_ids: string[]; groups: { id: string; name: string }[]; zones: { id: string; name: string }[]; observations: TechnicalObservation[] }
 export interface RunPage { items: Run[]; total: number; limit: number; offset: number }
 export interface TrustStoreResult { store_id: string; store_name: string; store_type: string; status: string; validation_error?: string; trust_anchor_subject?: string }
 export type TrustClass = "PUBLIC_TRUSTED" | "PRIVATE_TRUSTED" | "UNTRUSTED" | "NOT_TESTED" | "ERROR";
