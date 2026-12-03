@@ -71,7 +71,7 @@ def test_run_search_pages_more_than_500_and_combines_filters(user, user2, audito
         assert observed["total"] == 1 and observed["items"][0]["id"] == str(run_ids[-1])
         unobserved = auditor.get("/api/scan-runs/search", params={"q": absent_name}).json()
         assert unobserved["total"] == 0  # merely configured targets are not evidence of an observed endpoint
-        reports = auditor.get("/api/scan-runs/search", params={"with_reports": "true", "limit": 2}).json()
+        reports = auditor.get("/api/scan-runs/search", params={"q": f"history-{token}", "with_reports": "true", "limit": 2}).json()
         assert reports["total"] == 3 and len(reports["items"]) == 2
         assert user2.get("/api/scan-runs/search", params={"q": f"history-{token}", "mine": "true"}).json()["total"] == 0
         assert auditor.get("/api/scan-runs", params={"limit": 1}).status_code == 200  # legacy list still returns an array
