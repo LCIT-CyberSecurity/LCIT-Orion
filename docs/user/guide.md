@@ -27,6 +27,9 @@ Everyone signed in can read shared results; only an object's owner (or an operat
    with asset, port, product/version, state, source and observation time. Filters do not start a scan; filtered or
    missing observations do not establish that a service is absent. A partial-source notice is shown when the
    underlying inventory observation cap is reached.
+   Use the eye action on a target row for its technical details, aliases, groups, zones and bounded observations.
+   Ambiguous identities, unknown confidence and incomplete evidence remain explicit; the dialog links to scan history
+   for existing run evidence and does not merge records by address or expose target descriptions.
 2. **Scans → Scans → New scan**: pick targets/groups, a *technical profile* (how to scan), one or more
    *policies* (what is acceptable; the latest published version is used), a report template, tags and SI. Optional
    mail-security checks are disabled by default; details and limits are described in [Mail security checks](mail-security.md).
