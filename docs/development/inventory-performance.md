@@ -23,10 +23,14 @@ Two runs against the same implementation produced:
 | --- | ---: | ---: | ---: | ---: |
 | Baseline | 5.8836 s | 0.9497 s | 10 | 18.42 MiB |
 | Repeat after review | 5.8984 s | 0.9101 s | 10 | 18.41 MiB |
+| Combined backend validation | 8.0219 s | 1.3185 s | 10 | 18.41 MiB |
 
 Both returned 50 rows from the 1,000-row capped service projection and signaled truncation. The measured SQL path has
 10 statements for the full projection, with no per-row query growth. Projection time includes `tracemalloc` overhead;
 the API timing does not. Memory excludes PostgreSQL and API-worker processes. Stack startup and image builds are excluded.
+The third sample ran alongside the other inventory/API/security tests and shows the effect of test-run load. No production
+code optimization was indicated or applied, so these post-profile runs validate the bounded implementation rather than
+claiming a before/after speedup.
 
 ## Decision and limits
 
