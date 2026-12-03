@@ -6,6 +6,7 @@ import Shell from "./components/Shell";
 import Admin from "./pages/Admin";
 import Dashboard from "./pages/Dashboard";
 import CertificateExpiry from "./pages/CertificateExpiry";
+import FindingWorklist from "./pages/FindingWorklist";
 import Login from "./pages/Login";
 import MyTasks from "./pages/MyTasks";
 import Policies from "./pages/Policies";
@@ -50,6 +51,7 @@ export default function App() {
         <Route index element={<Dashboard />} />
         <Route path="tasks" element={<Guard min="USER"><MyTasks /></Guard>} />
         <Route path="certificates" element={<Guard min="AUDITOR"><CertificateExpiry /></Guard>} />
+        <Route path="findings" element={<Guard min="AUDITOR"><FindingWorklist /></Guard>} />
         <Route path="scans/map" element={<Suspense fallback={<div className="p-6 text-muted">…</div>}><Guard min="USER"><NetworkMap /></Guard></Suspense>} />
         <Route path="scans" element={<ScansRoute />} />
         <Route path="scans/:id" element={<RunDetail />} />
