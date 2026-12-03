@@ -27,6 +27,8 @@ The WebUI **Findings** worklist is a read-only view over this endpoint. It expos
 
 Inventory filters can be saved in the current browser under an account-specific key. Versioned storage is validated on read and is limited to 20 named views (80-character names). Views contain only existing inventory tab, tag, information-system, ownership, and DNS-provenance filters; free-text search, session data, credentials, and tokens are not stored. Clearing browser storage removes these local-only views.
 
+`GET /api/consolidated-report?run_ids=<uuid>&run_ids=<uuid>&format=json|csv` exports observations for 1–50 explicitly selected runs. Every run is authorized through the normal auditor result scope; inaccessible selections return the same not-found response. Pages are capped at 1,000 rows and offset 9,000. The response retains run status, time and identity per observation, exposes truncation, and does not synthesize a current state across runs. Endpoint TLS rows and finding rows are capped at 5,000 each. CSV cells are protected against spreadsheet formulas; evidence/recommendation text is length-bounded, and certificate PEM/key material is excluded.
+
 Data semantics: values are those collected by the engine. Anything not collected is `null` (for instance the certificate start of validity, which the engine does not store, or `summary` on a scan that has no results). A finding on an endpoint that was not tested again is `not_retested`, never `fixed`.
 
 Notes: the internal `/api/docs` and `/api/openapi.json` are no longer published; `/swagger` is the only API documentation. Behind Nginx, `/swagger` is proxied to the API (see `ops/docker/nginx/default.conf`).
