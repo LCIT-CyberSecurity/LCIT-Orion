@@ -484,21 +484,13 @@ def export_inventory_services(
     protocol: Literal["tcp", "udp"] | None = None,
     port: int | None = Query(default=None, ge=1, le=65535),
     target_id: uuid.UUID | None = None,
-    os: str = Query(default="", max_length=80),
-    technology: str = Query(default="", max_length=80),
-    status: Literal["observed", "filtered", "unknown"] | None = None,
-    si_id: uuid.UUID | None = None,
-    zone_id: uuid.UUID | None = None,
     db: DbSession = Depends(get_db), _: User = Depends(reader),
 ) -> Response:
     """Export only the bounded projection of stored TCP/UDP service observations."""
-    filters = {"q": q, "protocol": protocol, "port": port, "target_id": str(target_id) if target_id else None,
-               "os": os, "technology": technology, "status": status,
-               "si_id": str(si_id) if si_id else None, "zone_id": str(zone_id) if zone_id else None}
+    filters = {"q": q, "protocol": protocol, "port": port, "target_id": str(target_id) if target_id else None}
     result = list_inventory_services(
         db, q=q, protocol=protocol, port=port, target_id=target_id,
-        os_query=os, technology_query=technology, status=status, si_id=si_id,
-        zone_id=zone_id, limit=MAX_INVENTORY_EXPORT_ROWS, offset=0,
+        limit=MAX_INVENTORY_EXPORT_ROWS, offset=0,
     )
     truncated = result["pagination"]["catalog_truncated"] or result["pagination"]["total"] > MAX_INVENTORY_EXPORT_ROWS
     headers = {"X-Orion-Export-Total": str(result["pagination"]["total"]),
@@ -515,7 +507,7 @@ def export_inventory_services(
                      "value_json", "status", "source", "origin", "probe_ids_json", "observed_at", "confidence",
                      "method", "identity_ambiguous", "coverage"])
     for row in result["items"]:
-        values = [row["asset_id"], row["asset_kind"], row["asset_name"], row["run_id"],
+        values = [row["asset_id"], row["asset_kind"], row["asset_name"], row.get("run_id"),
                   json.dumps(row["aliases"], ensure_ascii=False, separators=(",", ":")), row["protocol"], row["port"],
                   json.dumps(row["value"], ensure_ascii=False, sort_keys=True, separators=(",", ":")),
                   row["status"], row["source"], row["origin"],
