@@ -120,6 +120,10 @@ install_package() {
     if dpkg-query -W -f='${db:Status-Status}' orion-probe 2>/dev/null | grep -qx installed; then
         fail "Orion Probe is already installed; use rollback or cleanup explicitly"
     fi
+    ! getent passwd orion-probe >/dev/null || fail "service account already exists on this guest"
+    ! getent group orion-probe >/dev/null || fail "service group already exists on this guest"
+    [[ ! -e /etc/orion-probe && ! -e /var/lib/orion-probe ]] ||
+        fail "probe configuration/state already exists on this guest"
     apt-get install -y --no-install-recommends "$package"
     printf 'PASS: signed Orion Probe package installed; service remains stopped until configure/validate\n'
 }
@@ -180,7 +184,7 @@ PY
 }
 
 configure_probe() {
-    local config tls_cert tls_key client_ca
+    local config tls_cert tls_key client_ca server_ca test_client_cert test_client_key
     require_root
     require_confirmation
     check_native_guest
@@ -190,6 +194,9 @@ configure_probe() {
     tls_cert=$(input_file "$LAB_INPUT_DIR/tls.crt")
     tls_key=$(input_file "$LAB_INPUT_DIR/tls.key")
     client_ca=$(input_file "$LAB_INPUT_DIR/orion-client-ca.pem")
+    server_ca=$(input_file "$LAB_INPUT_DIR/server-ca.pem")
+    test_client_cert=$(input_file "$LAB_INPUT_DIR/test-client.crt")
+    test_client_key=$(input_file "$LAB_INPUT_DIR/test-client.key")
     id orion-probe >/dev/null 2>&1 || fail "install the signed Orion Probe package first"
     [[ ! -e /etc/orion-probe/config.json ]] || fail "refusing to overwrite an existing probe configuration"
     [[ ! -e /etc/orion-probe/tls.crt && ! -e /etc/orion-probe/tls.key && ! -e /etc/orion-probe/orion-client-ca.pem ]] ||
@@ -202,13 +209,13 @@ configure_probe() {
     validate_config "$config"
     openssl x509 -in "$tls_cert" -noout >/dev/null 2>&1 || fail "probe TLS certificate is invalid"
     openssl pkey -in "$tls_key" -noout >/dev/null 2>&1 || fail "probe TLS private key is invalid"
-    openssl x509 -in "$LAB_INPUT_DIR/server-ca.pem" -noout >/dev/null 2>&1 ||
+    openssl x509 -in "$server_ca" -noout >/dev/null 2>&1 ||
         fail "test server CA certificate is invalid"
-    openssl x509 -in "$LAB_INPUT_DIR/test-client.crt" -noout >/dev/null 2>&1 ||
+    openssl x509 -in "$test_client_cert" -noout >/dev/null 2>&1 ||
         fail "test client certificate is invalid"
-    openssl pkey -in "$LAB_INPUT_DIR/test-client.key" -noout >/dev/null 2>&1 ||
+    openssl pkey -in "$test_client_key" -noout >/dev/null 2>&1 ||
         fail "test client private key is invalid"
-    [[ $(( 8#$(stat -c '%a' "$LAB_INPUT_DIR/test-client.key") & 8#077 )) -eq 0 ]] ||
+    [[ $(( 8#$(stat -c '%a' "$test_client_key") & 8#077 )) -eq 0 ]] ||
         fail "test client private key has unsafe permissions"
     install -o orion-probe -g orion-probe -m 0644 "$tls_cert" /etc/orion-probe/tls.crt
     install -o orion-probe -g orion-probe -m 0600 "$tls_key" /etc/orion-probe/tls.key
@@ -221,7 +228,8 @@ configure_probe() {
 
 curl_code() {
     local output=$1; shift
-    curl --silent --show-error --connect-timeout 3 --max-time 8 \
+    curl --silent --show-error --noproxy '*' --proto '=https' \
+        --connect-timeout 3 --max-time 8 \
         --output "$output" --write-out '%{http_code}' "$@"
 }
 
