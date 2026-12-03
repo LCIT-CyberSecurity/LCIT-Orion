@@ -9,7 +9,9 @@ import { InventoryServices } from "../components/InventoryServices";
 const calls: { params?: Record<string, string | boolean | undefined> }[] = [];
 vi.mock("../api/client", async (original) => ({
   ...(await original<typeof import("../api/client")>()),
-  api: vi.fn(async (_path: string, options: { params?: Record<string, string | boolean | undefined> } = {}) => {
+  api: vi.fn(async (path: string, options: { params?: Record<string, string | boolean | undefined> } = {}) => {
+    if (path === "/information-systems") return [{ id: "si-1", name: "Production", description: "", parent_id: null }];
+    if (path === "/map/zones") return [{ id: "zone-1", name: "DMZ", kind: "dmz", parent_id: null }];
     calls.push(options);
     const offset = Number(options.params?.offset ?? 0);
     return {
@@ -32,7 +34,7 @@ describe("observed service catalog", () => {
     expect(screen.getByText(/TCP\/443 · nginx 1\.27/)).toBeInTheDocument();
     expect(screen.getByText(/result set is partial/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    await screen.findByText("filtered");
+    await screen.findByText(/UDP\/8443/);
     expect(screen.getByText(/No response/)).toBeInTheDocument();
     expect(calls.at(-1)?.params?.offset).toBe("50");
   });
@@ -44,5 +46,20 @@ describe("observed service catalog", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Protocol" }), { target: { value: "tcp" } });
     await waitFor(() => expect(calls.at(-1)?.params?.q).toBe("https"), { timeout: 1500 });
     expect(calls.at(-1)?.params?.protocol).toBe("tcp");
+  });
+
+  it("combines the observed OS, technology, status and information-system filters", async () => {
+    render(<MemoryRouter><I18nProvider initial="en"><InventoryServices /></I18nProvider></MemoryRouter>);
+    await screen.findByText(/nginx/);
+    fireEvent.change(screen.getByRole("textbox", { name: "OS" }), { target: { value: "Debian" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Technology" }), { target: { value: "nginx" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Observation status" }), { target: { value: "observed" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Information system" }), { target: { value: "si-1" } });
+    await waitFor(() => expect(calls.at(-1)?.params?.os).toBe("Debian"));
+    expect(calls.at(-1)?.params?.technology).toBe("nginx");
+    expect(calls.at(-1)?.params?.status).toBe("observed");
+    expect(calls.at(-1)?.params?.si_id).toBe("si-1");
+    fireEvent.change(screen.getByRole("combobox", { name: "Network zone" }), { target: { value: "zone-1" } });
+    await waitFor(() => expect(calls.at(-1)?.params?.zone_id).toBe("zone-1"));
   });
 });

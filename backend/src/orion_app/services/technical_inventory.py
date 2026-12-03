@@ -326,14 +326,22 @@ def list_assets(db: DbSession, *, kind: str, q: str, tag: str | None, si: uuid.U
 
 
 def list_services(db: DbSession, *, q: str, protocol: str | None, port: int | None,
-                  target_id: uuid.UUID | None, limit: int, offset: int) -> dict[str, Any]:
+                  target_id: uuid.UUID | None, os_query: str, technology_query: str,
+                  status: str | None, si_id: uuid.UUID | None, zone_id: uuid.UUID | None,
+                  limit: int, offset: int) -> dict[str, Any]:
     """List only service observations already attached by the normalized inventory adapter."""
-    assets = list_assets(db, kind="all", q="", tag=None, si=None, group_id=None, zone_id=None,
+    assets = list_assets(db, kind="all", q="", tag=None, si=si_id, group_id=None, zone_id=zone_id,
                          probe_id=None, limit=MAX_CATALOG_ASSETS, offset=0)
     needle = q.strip().casefold()
+    os_needle = os_query.strip().casefold()
+    technology_needle = technology_query.strip().casefold()
     rows: list[dict[str, Any]] = []
     for asset in assets["items"]:
         if target_id and asset["id"] != str(target_id):
+            continue
+        if si_id and str(si_id) not in asset.get("si_ids", []):
+            continue
+        if zone_id and str(zone_id) not in {str(zone.get("id")) for zone in asset.get("zones", [])}:
             continue
         for observation in asset["observations"]:
             transport = str(observation.get("protocol") or "").casefold()
@@ -343,7 +351,20 @@ def list_services(db: DbSession, *, q: str, protocol: str | None, port: int | No
                 continue
             if port is not None and observation.get("port") != port:
                 continue
+            if status and str(observation.get("status", "unknown")).casefold() != status:
+                continue
             value = observation.get("value") or {}
+            properties = asset.get("properties") or {}
+            observed_os = " ".join(str(value.get(key) or "") for key in ("os", "os_guess"))
+            asset_os = str(properties.get("operating_system") or properties.get("os") or "")
+            if os_needle and os_needle not in f"{observed_os} {asset_os}".casefold():
+                continue
+            technologies = " ".join(
+                [str(value.get(key) or "") for key in ("technology", "service", "product", "version")]
+                + [str(properties.get(key) or "") for key in ("technology", "device_type", "model")]
+            )
+            if technology_needle and technology_needle not in technologies.casefold():
+                continue
             searchable = " ".join([asset["name"], *asset["aliases"], transport,
                                    str(observation.get("port") or ""),
                                    *(str(value.get(key) or "") for key in ("service", "product", "version", "technology"))])

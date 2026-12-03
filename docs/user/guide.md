@@ -107,6 +107,10 @@ Details: [external API](../integrations/external-api.md) · [MCP server](../inte
 
 The **Scanning → Exposure map** explores information systems, explicitly associated network zones, topology records and real TLS scan results. Operators can organize zones and declare devices/links; scanner results are never fabricated and opening the map does not send traffic. See the [Network Exposure Map guide](network-map.md) for provenance, permissions and API details.
 
+## Search observed services
+
+In **Targets → Observed services**, combine the text search with TCP/UDP protocol, port, observed operating system, technology, observation state, and information-system filters. Results are read from stored observations and remain paginated with a fixed maximum page size. A partial-results notice is shown when source records exceed the bounded catalog window. An empty result only means that no matching observation is currently available; it does not prove that the service or technology is absent.
+
 ## Several targets at once
 
 In **Targets → New target**, enter one IPv4 or IPv6 address, hostname or CIDR network per row. Use **Add a row** for up to 50 entries. Each entry becomes a separate target with the same label, ports, description, tags and SI selections. The form shows the result for each row. Correct failed rows and save again; successfully created rows are retained and skipped on retry. A CIDR stays a single network target. Saving creates no group or scan.
