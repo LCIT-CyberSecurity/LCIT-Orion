@@ -28,6 +28,10 @@ Everyone signed in can read shared results; only an object's owner (or an operat
    link to their existing target and scan views; rows without those identifiers remain unlinked. Filters do not start a scan; filtered or
    missing observations do not establish that a service is absent. A partial-source notice is shown when the
    underlying inventory observation cap is reached.
+   **Crypto posture** lists protocol-specific TLS, SSH and IPsec observations from existing runs. Each protocol keeps
+   its own grade/verdict and status; the page does not calculate a combined score. A protocol disabled in a run is
+   marked **not tested**, while an enabled protocol with no stored result is marked **no observation recorded**—neither
+   label implies that a service is absent. Results link to their source scan and are bounded/paginated.
    CSV and JSON exports use the current text/protocol/port filters and are bounded to 1,000 observations. JSON includes
    the filter values and truncation state; CSV reports the total and truncation state in `X-Orion-Export-Total` and
    `X-Orion-Export-Truncated` headers. CSV formula-leading text is neutralized.
