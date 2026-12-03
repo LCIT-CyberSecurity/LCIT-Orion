@@ -40,12 +40,15 @@ export function InventoryServices() {
     {result.error && <p role="alert" className="mb-3 text-sm text-danger">{String(result.error)}</p>}
     {result.loading && <p role="status" className="mb-3 text-sm text-muted">{t("state.loading" as never)}</p>}
     <Card>{data?.items.length ? <Table><thead><tr>
-      <Th>{t("inventory.services.asset" as never)}</Th><Th>{t("inventory.services.service" as never)}</Th><Th>{t("inventory.services.state" as never)}</Th><Th>{t("inventory.services.source" as never)}</Th><Th>{t("inventory.services.time" as never)}</Th>
+      <Th>{t("inventory.services.asset" as never)}</Th><Th>{t("inventory.services.service" as never)}</Th><Th>{t("inventory.services.state" as never)}</Th><Th>{t("inventory.services.source" as never)}</Th><Th>{t("inventory.services.confidence" as never)}</Th><Th>{t("inventory.services.time" as never)}</Th>
     </tr></thead><tbody>{data.items.map((row, index) => <tr key={`${row.asset_id}:${row.protocol}:${row.port}:${row.observed_at}:${index}`}>
       <Td><strong>{row.asset_name}</strong><small className="block text-muted">{row.aliases.join(", ")}</small>{row.identity_ambiguous && <Badge tone="warning">{t("inventory.services.ambiguous" as never)}</Badge>}</Td>
-      <Td><strong>{row.value.service || row.value.technology || t("inventory.services.unknown" as never)}</strong><small className="block text-muted">{row.protocol.toUpperCase()}/{row.port ?? "—"}{row.value.product ? ` · ${row.value.product}` : ""}{row.value.version ? ` ${row.value.version}` : ""}</small></Td>
+      <Td><strong>{row.value.service || row.value.technology || t("inventory.services.unknown" as never)}</strong><small className="block text-muted">{row.protocol.toUpperCase()}/{row.port ?? "—"}{row.value.product ? ` · ${row.value.product}` : ""}{row.value.version ? ` ${row.value.version}` : ""}</small>
+        {Object.keys(row.conflicts ?? {}).length > 0 && <details className="mt-1 text-xs"><summary className="cursor-pointer text-warning">{t("inventory.services.conflicts", { count: Object.keys(row.conflicts).length })}</summary><ul className="mt-1 list-disc pl-4">{Object.entries(row.conflicts).map(([property, values]) => <li key={property}><strong>{property}:</strong> {values.map((entry) => <span className="mr-2 inline-block" key={entry.value}>{entry.value} ({entry.observations.map((observation) => `${observation.source} · ${observation.method}${observation.observed_at ? ` · ${formatDate(observation.observed_at, locale)}` : ""}${observation.confidence == null ? "" : ` · ${Math.round(observation.confidence * 100)}%`}`).join("; ")})</span>)}</li>)}</ul>{row.conflicts_truncated && <small className="text-muted">{t("inventory.services.conflictsTruncated" as never)}</small>}</details>}
+      </Td>
       <Td><Badge tone={row.status === "observed" ? "success" : "warning"}>{row.status}</Badge><small className="block text-muted">{row.coverage || row.method}</small></Td>
       <Td>{row.source}<small className="block text-muted">{row.origin}</small></Td>
+      <Td>{row.confidence == null ? t("inventory.services.confidenceUnknown" as never) : `${Math.round(row.confidence * 100)}%`}</Td>
       <Td>{row.observed_at ? formatDate(row.observed_at, locale) : "—"}</Td>
     </tr>)}</tbody></Table> : <p className="p-5 text-sm text-muted">{t("inventory.services.empty" as never)}</p>}</Card>
     <div className="mt-3 flex items-center justify-end gap-3 text-sm">

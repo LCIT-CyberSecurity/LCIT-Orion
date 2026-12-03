@@ -26,6 +26,8 @@ OBSERVATION_VALUES = (
     "port_state", "service", "product", "version", "os", "os_guess", "technology",
     "server", "vendor", "model", "device_type", "script_id",
 )
+CONFLICT_PROPERTIES = ("service", "product", "version", "os", "technology", "vendor", "model")
+MAX_CONFLICT_VALUES = 10
 
 
 def _safe(value: Any, limit: int = 160) -> str:
@@ -162,6 +164,7 @@ def _observation(row: Any, run: Any, target: Target, aliases: set[str], probe_id
     else:
         identity_link = "recorded_dns_alias"
     return {
+        "run_id": str(run.id) if getattr(run, "id", None) is not None else None,
         "protocol": protocol, "port": port, "value": values,
         "method": _safe(row.get("method"), 120) or "Orion recorded observation",
         "evidence": [f"{key}={value}" for key, value in list(values.items())[:5]],
@@ -332,6 +335,7 @@ def list_services(db: DbSession, *, q: str, protocol: str | None, port: int | No
                          probe_id=None, limit=MAX_CATALOG_ASSETS, offset=0)
     needle = q.strip().casefold()
     rows: list[dict[str, Any]] = []
+    all_service_rows: list[dict[str, Any]] = []
     for asset in assets["items"]:
         if target_id and asset["id"] != str(target_id):
             continue
@@ -339,23 +343,62 @@ def list_services(db: DbSession, *, q: str, protocol: str | None, port: int | No
             transport = str(observation.get("protocol") or "").casefold()
             if transport not in {"tcp", "udp"}:
                 continue
-            if protocol and transport != protocol:
-                continue
-            if port is not None and observation.get("port") != port:
-                continue
             value = observation.get("value") or {}
             searchable = " ".join([asset["name"], *asset["aliases"], transport,
                                    str(observation.get("port") or ""),
                                    *(str(value.get(key) or "") for key in ("service", "product", "version", "technology"))])
-            if needle and needle not in searchable.casefold():
-                continue
-            rows.append({"asset_id": asset["id"], "asset_kind": asset["kind"], "asset_name": asset["name"],
+            item = {"asset_id": asset["id"], "asset_kind": asset["kind"], "asset_name": asset["name"],
+                         "run_id": observation.get("run_id"),
                          "aliases": asset["aliases"], "protocol": transport, "port": observation.get("port"),
                          "value": value, "status": observation["status"], "source": observation["source"],
                          "origin": observation["origin"], "probe_ids": observation["probe_ids"],
                          "observed_at": observation["observed_at"], "confidence": observation["confidence"],
                          "method": observation["method"], "identity_ambiguous": observation["identity_ambiguous"],
-                         "coverage": observation["coverage"]})
+                         "coverage": observation["coverage"], "searchable": searchable}
+            all_service_rows.append(item)
+            if protocol and transport != protocol:
+                continue
+            if port is not None and observation.get("port") != port:
+                continue
+            if needle and needle not in searchable.casefold():
+                continue
+            rows.append(item)
+
+    # Conflicts compare only rows tied to the same explicit inventory identity. Ambiguous
+    # aliases remain visible but are never combined into a synthetic asset-level conclusion.
+    observed_values: dict[str, dict[str, dict[str, list[dict[str, Any]]]]] = {}
+    for row in all_service_rows:
+        if row["identity_ambiguous"]:
+            continue
+        for key in CONFLICT_PROPERTIES:
+            value = row["value"].get(key)
+            if not value:
+                continue
+            evidence = {
+                "value": value, "source": row["source"], "method": row["method"], "run_id": row["run_id"],
+                "observed_at": row["observed_at"], "confidence": row["confidence"],
+            }
+            entries = observed_values.setdefault(row["asset_id"], {}).setdefault(key, {}).setdefault(value, [])
+            if evidence not in entries:
+                if len(entries) < MAX_CONFLICT_VALUES:
+                    entries.append(evidence)
+                else:
+                    truncated_conflicts.add(row["asset_id"])
+    conflicts_by_asset: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    truncated_conflicts: set[str] = set()
+    for asset_id, properties in observed_values.items():
+        for key, values in properties.items():
+            if len(values) < 2:
+                continue
+            entries = [{"value": value, "observations": values[value]} for value in sorted(values)]
+            if len(entries) > MAX_CONFLICT_VALUES:
+                truncated_conflicts.add(asset_id)
+                entries = entries[:MAX_CONFLICT_VALUES]
+            conflicts_by_asset.setdefault(asset_id, {})[key] = entries
+    for row in rows:
+        row["conflicts"] = conflicts_by_asset.get(row["asset_id"], {}) if not row["identity_ambiguous"] else {}
+        row["conflicts_truncated"] = row["asset_id"] in truncated_conflicts and not row["identity_ambiguous"]
+        row.pop("searchable", None)
     rows.sort(key=lambda row: (row["asset_name"].casefold(), row["protocol"], row["port"] or 0,
                                str(row["value"].get("service") or "").casefold(),
                                str(row["observed_at"] or ""), row["asset_id"]))
