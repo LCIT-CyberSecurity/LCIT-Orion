@@ -57,6 +57,7 @@ from orion_app.services.dns_discovery.lookalike import (
 from orion_app.services.schedule_calc import ScheduleError, next_after
 from orion_app.services.schedule_calc import validate as validate_schedule
 from orion_app.services.targets import TargetError, normalize_ports, normalize_target
+from orion_app.services.technical_inventory import list_assets as list_inventory_assets
 from orion_app.services.technical_inventory import list_services as list_inventory_services
 
 router = APIRouter(prefix="/api", tags=["catalog"])
@@ -323,13 +324,35 @@ def inventory_services(
     protocol: Literal["tcp", "udp"] | None = None,
     port: int | None = Query(default=None, ge=1, le=65535),
     target_id: uuid.UUID | None = None,
+    os: str = Query(default="", max_length=80),
+    technology: str = Query(default="", max_length=80),
+    status: Literal["observed", "filtered", "unknown"] | None = None,
+    si_id: uuid.UUID | None = None,
+    zone_id: uuid.UUID | None = None,
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0, le=10_000),
     db: DbSession = Depends(get_db), _: User = Depends(reader),
 ) -> dict:
     """Browse only persisted service observations; this endpoint never initiates discovery."""
-    return list_inventory_services(db, q=q, protocol=protocol, port=port,
-                                    target_id=target_id, limit=limit, offset=offset)
+    return list_inventory_services(db, q=q, protocol=protocol, port=port, target_id=target_id,
+                                    os_query=os, technology_query=technology, status=status,
+                                    si_id=si_id, zone_id=zone_id, limit=limit, offset=offset)
+
+
+@router.get("/targets/{target_id}/inventory")
+def target_inventory_detail(
+    target_id: uuid.UUID, db: DbSession = Depends(get_db), _: User = Depends(reader),
+) -> dict:
+    """Return the bounded normalized view for this exact registered target only."""
+    get_or_404(db, Target, target_id, "Target")
+    page = list_inventory_assets(
+        db, kind="all", q="", tag=None, si=None, group_id=None, zone_id=None, probe_id=None,
+        limit=10, offset=0, target_id=target_id,
+    )
+    target = next((item for item in page["items"] if item["kind"] == "target" and item["id"] == str(target_id)), None)
+    if target is None:
+        raise HTTPException(404, "Target not found")
+    return {"asset": target}
 
 
 @router.post("/targets", status_code=201)
