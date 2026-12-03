@@ -28,7 +28,7 @@ def test_run_search_pages_more_than_500_and_combines_filters(user, user2, audito
     absent_name = f"configured-only-{token}.example.org"
     with factory() as db:
         rows = [ScanRun(
-            name=f"history-{token}-{index:04d}", definition_id=uuid.UUID(definition["id"]), initiated_by=uuid.UUID(user.user["id"]),
+            name=f"history-{token}-{index:04d}", definition_id=uuid.UUID(definition["id"]), initiated_by=uuid.UUID(auditor.user["id"]),
             status="completed", fingerprint=uuid.uuid4().hex, config_snapshot={"configured_targets": [absent_name]},
             policy_versions=[], queued_at=base + timedelta(seconds=index),
             report_files=[{"format": "html", "size": 1, "sha256": "0" * 64, "path": "unused"}] if index in (0, 1, 2) else [],
