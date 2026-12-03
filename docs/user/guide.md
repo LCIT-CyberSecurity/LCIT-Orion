@@ -62,6 +62,8 @@ Everyone signed in can read shared results; only an object's owner (or an operat
    complete evidence. The search stays in the browser and does not add a request or include remote probe results.
    **Scans → Reports** lists generated reports; open HTML or download the available formats (HTML / Markdown / CSV / CBOM).
 6. **Compare with previous**: new / fixed / persistent findings, TLS version, cipher suite and certificate changes.
+
+See [Certificate expiry queue](certificates.md) to review recent observed certificate expiry and open source scan evidence.
    A target that was not re-tested is listed as *not re-tested*, **never as fixed**. Warnings tell you when the
    scope, profile or policy versions differ.
 7. **Schedules**: once, daily, weekly, monthly, or cron (≥ 5 min). Scheduled scans use the latest published policy

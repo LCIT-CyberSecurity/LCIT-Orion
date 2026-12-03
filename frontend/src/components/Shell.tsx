@@ -19,6 +19,7 @@ const SECTIONS: Section[] = [
   { heading: "nav.section.scanning", items: [
     { to: "/scans", icon: <Activity size={22} />, label: "nav.scans", min: "AUDITOR" },
     { to: "/scans/map", icon: <MapIcon size={22} />, label: "nav.map", min: "USER" },
+    { to: "/certificates", icon: <ShieldCheck size={22} />, label: "nav.certificates", min: "AUDITOR" },
     { to: "/schedules", icon: <CalendarClock size={22} />, label: "nav.schedules", min: "USER" },
     { to: "/targets", icon: <Network size={22} />, label: "nav.targets", min: "USER" },
     { to: "/policies", icon: <SlidersHorizontal size={22} />, label: "nav.policies", min: "USER" },

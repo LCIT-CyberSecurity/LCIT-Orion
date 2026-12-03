@@ -5,6 +5,7 @@ import { useAuth } from "./auth/AuthContext";
 import Shell from "./components/Shell";
 import Admin from "./pages/Admin";
 import Dashboard from "./pages/Dashboard";
+import CertificateExpiry from "./pages/CertificateExpiry";
 import Login from "./pages/Login";
 import MyTasks from "./pages/MyTasks";
 import Policies from "./pages/Policies";
@@ -48,6 +49,7 @@ export default function App() {
       <Route element={<Shell />}>
         <Route index element={<Dashboard />} />
         <Route path="tasks" element={<Guard min="USER"><MyTasks /></Guard>} />
+        <Route path="certificates" element={<Guard min="AUDITOR"><CertificateExpiry /></Guard>} />
         <Route path="scans/map" element={<Suspense fallback={<div className="p-6 text-muted">…</div>}><Guard min="USER"><NetworkMap /></Guard></Suspense>} />
         <Route path="scans" element={<ScansRoute />} />
         <Route path="scans/:id" element={<RunDetail />} />
