@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session as DbSession
 from orion_app.api.common import (
     classification_of,
     get_or_404,
-    ids_matching_filter,
     require_modify,
     set_classification,
 )
@@ -243,28 +242,75 @@ def _validated(body: TargetBody) -> tuple[str, str, str]:
 
 @router.get("/targets")
 def list_targets(
-    q: str = "", tag: str | None = None, si: uuid.UUID | None = None, mine: bool = False,
+    q: str = Query(default="", max_length=200), tag: str | None = Query(default=None, max_length=120), si: uuid.UUID | None = None, mine: bool = False,
     provenance: Literal["dns"] | None = None, discovery: uuid.UUID | None = None,
     db: DbSession = Depends(get_db), user: User = Depends(reader),
 ) -> list[dict]:
-    stmt = select(Target).order_by(Target.value)
-    if q:
-        stmt = stmt.where(or_(Target.value.ilike(f"%{q}%"), Target.name.ilike(f"%{q}%")))
-    if mine:
-        stmt = stmt.where(Target.owner_id == user.id)
-    allowed = ids_matching_filter(db, "target", tag, si)
-    if allowed is not None:
-        stmt = stmt.where(Target.id.in_(allowed))
-    if provenance == "dns":   # seen by a discovery (independent of the tag, which a person can remove or add)
-        stmt = stmt.where(Target.id.in_(select(TargetDnsObservation.target_id)))
-    if discovery:             # the targets a given discovery created, enriched or reused
-        stmt = stmt.where(Target.id.in_(select(TargetDnsObservation.target_id).where(
-            or_(TargetDnsObservation.last_discovery_id == discovery, TargetDnsObservation.created_discovery_id == discovery))))
+    stmt = _filtered_targets(db, q, tag, si, mine, provenance, discovery, user)
+    stmt = stmt.order_by(Target.value)
     targets = db.execute(stmt.limit(2000)).scalars().all()
     ids = [t.id for t in targets]
     cls = classification_of(db, "target", ids)
     seen = {o.target_id: o for o in db.execute(select(TargetDnsObservation).where(TargetDnsObservation.target_id.in_(ids))).scalars()} if ids else {}
     return [{**target_out(t, cls[t.id]), "dns": reconcile.provenance_of(seen.get(t.id))} for t in targets]
+
+
+def _filtered_targets(
+    db: DbSession, q: str, tag: str | None, si: uuid.UUID | None, mine: bool,
+    provenance: Literal["dns"] | None, discovery: uuid.UUID | None, user: User,
+    target_id: uuid.UUID | None = None,
+):
+    """Build the shared, read-only target catalog predicate without materializing matching IDs."""
+    stmt = select(Target)
+    if q:
+        # Treat user-entered SQL LIKE metacharacters as literal search text.
+        escaped_q = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped_q}%"
+        stmt = stmt.where(or_(Target.value.ilike(pattern, escape="\\"), Target.name.ilike(pattern, escape="\\")))
+    if mine:
+        stmt = stmt.where(Target.owner_id == user.id)
+    if target_id:
+        stmt = stmt.where(Target.id == target_id)
+    if tag:
+        stmt = stmt.where(Target.id.in_(
+            select(ResourceTag.resource_id).join(Tag, Tag.id == ResourceTag.tag_id)
+            .where(ResourceTag.resource_type == "target", Tag.name == tag)
+        ))
+    if si:
+        si_ids = select(InformationSystem.id).where(InformationSystem.id == si).union(
+            select(InformationSystem.id).where(InformationSystem.parent_id == si)
+        )
+        stmt = stmt.where(Target.id.in_(
+            select(ResourceSI.resource_id).where(ResourceSI.resource_type == "target", ResourceSI.si_id.in_(si_ids))
+        ))
+    if provenance == "dns":   # independent of the tag, which a person can remove or add
+        stmt = stmt.where(Target.id.in_(select(TargetDnsObservation.target_id)))
+    if discovery:             # targets a discovery created, enriched or reused
+        stmt = stmt.where(Target.id.in_(select(TargetDnsObservation.target_id).where(
+            or_(TargetDnsObservation.last_discovery_id == discovery, TargetDnsObservation.created_discovery_id == discovery))))
+    return stmt
+
+
+@router.get("/targets/page")
+def list_targets_page(
+    q: str = Query(default="", max_length=200), tag: str | None = Query(default=None, max_length=120), si: uuid.UUID | None = None, mine: bool = False,
+    provenance: Literal["dns"] | None = None, discovery: uuid.UUID | None = None, target_id: uuid.UUID | None = None,
+    limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1_000_000),
+    db: DbSession = Depends(get_db), user: User = Depends(reader),
+) -> dict:
+    """List a bounded catalog page; ordering stays fixed and stable between requests."""
+    filters = _filtered_targets(db, q, tag, si, mine, provenance, discovery, user, target_id)
+    total = db.scalar(select(func.count()).select_from(filters.order_by(None).subquery())) or 0
+    rows = db.execute(filters.order_by(func.lower(Target.value), func.lower(Target.name), Target.id)
+                      .offset(offset).limit(limit)).scalars().all()
+    ids = [target.id for target in rows]
+    classifications = classification_of(db, "target", ids)
+    seen = {observation.target_id: observation for observation in db.execute(
+        select(TargetDnsObservation).where(TargetDnsObservation.target_id.in_(ids))
+    ).scalars()} if ids else {}
+    items = [{**target_out(target, classifications[target.id]),
+              "dns": reconcile.provenance_of(seen.get(target.id))} for target in rows]
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
 @router.post("/targets", status_code=201)

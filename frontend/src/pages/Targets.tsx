@@ -2,7 +2,7 @@ import { Download, Pencil, Plus, Radar, Trash2, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import type { Group, SI, Tag, Target } from "../api/types";
+import type { Group, SI, Tag, Target, TargetPage } from "../api/types";
 import { formatDate } from "../lib/utils";
 import { useAuth } from "../auth/AuthContext";
 import { DiscoveriesTab, DnsDiscoveryDialog } from "../components/DnsDiscovery";
@@ -210,6 +210,9 @@ export default function Targets() {
   const [linkNote, setLinkNote] = useState<"notFound" | "readOnly" | null>(null);
   const [selectedTab, setSelectedTab] = useState(requestedTab === "dns" || requestedDiscovery ? "dns" : requestedGroup ? "groups" : "targets");
   const [q, setQ] = useState("");
+  const [search, setSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [groupTargets, setGroupTargets] = useState<Target[]>();
   const [tag, setTag] = useState("");
   const [si, setSi] = useState("");
   const [mine, setMine] = useState(false);
@@ -223,7 +226,12 @@ export default function Targets() {
   const [editG, setEditG] = useState<Group | undefined>();
   const [err, setErr] = useState<unknown>();
   const [siForm, setSiForm] = useState({ name: "", parent_id: "" });
-  const targets = useLoad(() => api<Target[]>("/targets", { params: { q, tag, si, mine, provenance: origin, discovery: imported } }), [q, tag, si, mine, origin, imported]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearch(q), 300);
+    return () => window.clearTimeout(timer);
+  }, [q]);
+  useEffect(() => { setOffset(0); }, [search, tag, si, mine, origin, imported, requestedTarget]);
+  const targets = useLoad(() => api<TargetPage>("/targets/page", { params: { q: search, tag, si, mine, provenance: origin, discovery: imported, target_id: requestedTarget ?? undefined, limit: "100", offset: String(offset) } }), [search, tag, si, mine, origin, imported, requestedTarget, offset]);
   const groups = useLoad(() => api<Group[]>("/target-groups"));
   const systems = useLoad(() => api<SI[]>("/information-systems"));
   const tags = useLoad(() => api<Tag[]>("/tags"));
@@ -231,12 +239,18 @@ export default function Targets() {
   const own = (owner: string | null) => atLeast("OPERATOR") || owner === user?.id;
   const remove = (path: string, reload: () => Promise<void>) => async () => { try { await api(path, { method: "DELETE" }); await reload(); } catch (e) { setErr(e); } };
   useEffect(() => {
+    if (dialog !== "group") return;
+    let active = true;
+    void api<Target[]>("/targets").then((items) => { if (active) setGroupTargets(items); }).catch(setErr);
+    return () => { active = false; };
+  }, [dialog]);
+  useEffect(() => {
     if (!requestedDiscovery) return;
     setSelectedTab("dns"); setDiscoverId(requestedDiscovery); setDialog("discover");
   }, [requestedDiscovery]);
   useEffect(() => {
     if (!requestedTarget || !targets.data) return;
-    const found = targets.data.find((x) => x.id === requestedTarget);
+    const found = targets.data.items.find((x) => x.id === requestedTarget);
     setSelectedTab("targets");
     if (found && own(found.owner_id)) { setEditT(found); setDialog("target"); setLinkNote(null); }
     else if (found) { setQ(found.value); setLinkNote("readOnly"); }
@@ -281,10 +295,19 @@ export default function Targets() {
               <Button onClick={() => { setEditT(undefined); setDialog("target"); }}><Plus />{t("target.new")}</Button>
             </div>
           </div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-sm" aria-live="polite">
+            <span>{t("target.page.count", { total: targets.data?.total ?? 0 })}</span>
+            {(q || tag || si || mine || origin || imported || requestedTarget) && <Button size="sm" variant="outline" onClick={() => { setQ(""); setSearch(""); setTag(""); setSi(""); setMine(false); setOrigin(""); setImported(""); setOffset(0); setSearchParams((prev) => { const next = new URLSearchParams(prev); next.delete("target"); return next; }, { replace: true }); }}>{t("target.page.clear")}</Button>}
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="outline" aria-label={t("target.page.previous")} disabled={!targets.data || offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>{t("target.page.previous")}</Button>
+              <span>{t("target.page.position", { page: Math.floor(offset / 100) + 1, pages: Math.max(1, Math.ceil((targets.data?.total ?? 0) / 100)) })}</span>
+              <Button size="sm" variant="outline" aria-label={t("target.page.next")} disabled={!targets.data || offset + 100 >= targets.data.total} onClick={() => setOffset(offset + 100)}>{t("target.page.next")}</Button>
+            </div>
+          </div>
           {imported && <div className="mb-3 flex flex-wrap items-center gap-3 rounded border border-border p-2 text-sm" role="status"><span>{t("target.imported.filter")}</span><Button size="sm" variant="outline" onClick={() => setImported("")}>{t("target.imported.back")}</Button></div>}
-          <Card>{targets.data?.length ? (
+          <Card>{targets.data?.items?.length ? (
             <Table><thead><tr><Th>{t("target.name")}</Th><Th>{t("col.type")}</Th><Th>{t("target.ports")}</Th><Th>{t("col.tags")}</Th><Th>{t("col.si")}</Th><Th /></tr></thead>
-              <tbody>{targets.data.map((x) => (
+              <tbody>{targets.data.items.map((x) => (
                 <tr key={x.id}><Td className="font-medium">{x.name || x.value}<div className="text-xs font-normal text-muted">{x.name ? x.value : ""}{x.name && x.description ? " · " : ""}{x.description}</div></Td><Td><Badge>{t(`target.kind.${x.kind}` as never)}</Badge></Td><Td>{x.ports || "—"}</Td><Td><TagList tags={x.tags} />{x.dns && <button type="button" className="mt-1 block" title={`${x.dns.created ? t("target.prov.created") : t("target.prov.enriched")} · ${x.dns.domains.join(", ")}`} aria-label={`${t("target.prov.title")} ${x.value}`} onClick={() => setProv(x)}><Badge tone={x.dns.created ? "success" : "neutral"}>DNS</Badge></button>}</Td><Td className="text-xs">{x.si_ids.map(siName).join(", ")}</Td>
                   <Td>{own(x.owner_id) && <div className="flex justify-end gap-2"><Button size="sm" variant="outline" aria-label={t("action.edit")} onClick={() => { setEditT(x); setDialog("target"); }}><Pencil /></Button><ConfirmButton variant="outline" label={<Trash2 className="size-4" />} confirm={t("confirm.delete")} onConfirm={remove(`/targets/${x.id}`, targets.reload)} /></div>}</Td></tr>
               ))}</tbody></Table>
@@ -316,7 +339,7 @@ export default function Targets() {
       {dialog === "discover" && <DnsDiscoveryDialog resumeId={discoverId} onClose={closeDiscovery} onDone={() => { void targets.reload(); void groups.reload(); void tags.reload(); }} onViewTargets={(id) => { setOrigin(""); setQ(""); setTag(""); setSi(""); setMine(false); setImported(id); }} />}
       {prov && <ProvenanceDialog target={prov} onClose={() => setProv(undefined)} />}
       {dialog === "import" && <ImportDialog onClose={() => setDialog(null)} onDone={() => { void targets.reload(); }} />}
-      {dialog === "group" && systems.data && <GroupDialog initial={editG} targets={targets.data ?? []} systems={systems.data} onClose={closeLinked} onSaved={() => void groups.reload()} />}
+      {dialog === "group" && systems.data && <GroupDialog initial={editG} targets={groupTargets ?? targets.data?.items ?? []} systems={systems.data} onClose={closeLinked} onSaved={() => void groups.reload()} />}
     </>
   );
 }

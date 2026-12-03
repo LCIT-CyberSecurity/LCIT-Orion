@@ -17,6 +17,9 @@ Everyone signed in can read shared results; only an object's owner (or an operat
 1. **Targets** → *New target*: FQDN, IP or CIDR, optional ports (`443,8443,9000-9010`), description,
    tags, SI/sub-SI. Importing: one `value;ports;description` per line. A target exists once and can be used by any
    number of definitions and groups. SI, sub-SI and tags only help you organise and filter.
+   The target catalog searches after a short pause, applies its filters on the server, and shows a stable page at a time.
+   The result count reflects all matching targets; clearing filters restores the full catalog. Filtering is read-only and
+   never starts a scan or edits a target.
 2. **Scans → Scans → New scan**: pick targets/groups, a *technical profile* (how to scan), one or more
    *policies* (what is acceptable; the latest published version is used), a report template, tags and SI. Optional
    mail-security checks are disabled by default; details and limits are described in [Mail security checks](mail-security.md).

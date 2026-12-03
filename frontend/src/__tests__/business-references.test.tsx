@@ -26,11 +26,15 @@ const schedules = [
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: { id: role.id, role: role.value }, atLeast: (r: string) => RANK[role.value] >= RANK[r] }) }));
 vi.mock("../api/client", async (original) => ({
   ...(await original<object>()),
-  api: vi.fn(async (path: string, options: { method?: string } = {}) => {
+  api: vi.fn(async (path: string, options: { method?: string; params?: Record<string, string | boolean> } = {}) => {
     calls.push({ path, method: options.method });
     if (path === "/schedules") return schedules;
     if (path === "/scan-definitions") return [definition];
     if (path === "/targets") return targetRows;
+    if (path === "/targets/page") {
+      const items = options.params?.target_id ? targetRows.filter((item) => item.id === options.params?.target_id) : targetRows;
+      return { items, total: items.length, limit: 100, offset: 0 };
+    }
     if (path === "/target-groups") return groupRows;
     return [];
   }),
