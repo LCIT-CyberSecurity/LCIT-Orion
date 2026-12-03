@@ -14,7 +14,8 @@ vi.mock("../api/client", async (original) => ({
     return { total: 1, limit: 50, offset: Number(options.params?.offset ?? 0), observations_truncated: false,
       items: [{ run_id: "run-1", run_name: "Weekly scan", run_status: "partial", observed_at: "2026-12-03T10:00:00Z",
         protocols: {
-          tls: { enabled: true, state: "observed", count: 1, truncated: false, observations: [{ target: "web.example", port: "443", status: "observed", crypto_grade: "A" }] },
+          tls: { enabled: true, state: "observed", count: 1, truncated: false, observations: [{ target: "web.example", port: "443", status: "observed", crypto_grade: "A", configuration_state: "observed",
+            configuration: { supported_tls_versions: ["TLS1.3"], cipher_suites: ["TLS_AES_128_GCM_SHA256"], certificate_key: { signature_algorithm: "ecdsa-with-SHA256" } } }] },
           ssh: { enabled: true, state: "no_observation_recorded", count: 0, truncated: false, observations: [] },
           ipsec: { enabled: false, state: "not_tested", count: 0, truncated: false, observations: [] },
         } }],
@@ -32,6 +33,9 @@ describe("crypto posture", () => {
     expect(screen.getByText("no_observation_recorded")).toBeInTheDocument();
     expect(screen.getByText("not_tested")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Weekly scan" })[0]).toHaveAttribute("href", "/scans/run-1");
+    fireEvent.click(screen.getAllByText("Show recorded crypto configuration")[0]);
+    expect(screen.getByText(/TLS_AES_128_GCM_SHA256/)).toBeInTheDocument();
+    expect(screen.getByText(/not proof of negotiation/)).toBeInTheDocument();
   });
 
   it("passes a protocol filter without merging result semantics", async () => {

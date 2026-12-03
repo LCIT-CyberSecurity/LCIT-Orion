@@ -31,6 +31,8 @@ Inventory filters can be saved in the current browser under an account-specific 
 
 Dashboard PKI coverage uses the same latest completed/partial run per accessible scan definition as the existing posture summary (up to 200 source runs). Its denominator is distinct TLS endpoint rows in that basis. It counts certificate metadata observed versus not observed in the source row and separately reports recorded public/private/untrusted/not-tested/error trust classifications; missing classification is not trusted. Partial and over-30-day basis runs are shown separately, with the oldest/latest observation times and links to examples. SSH endpoints are outside this TLS denominator, and no live state is inferred.
 
+The **Crypto posture** view expands persisted configuration fields for each run: TLS supported versions/cipher suites and recorded certificate key/signature properties; SSH advertised algorithm categories, host-key algorithm names and fingerprints; IPsec/IKE version, exchange and proposal. Fields are bounded and secret-like keys are removed from nested SSH metadata. The view labels them as source observations: supported/advertised does not prove negotiation, and missing values are shown as not recorded rather than inferred absent.
+
 Data semantics: values are those collected by the engine. Anything not collected is `null` (for instance the certificate start of validity, which the engine does not store, or `summary` on a scan that has no results). A finding on an endpoint that was not tested again is `not_retested`, never `fixed`.
 
 Notes: the internal `/api/docs` and `/api/openapi.json` are no longer published; `/swagger` is the only API documentation. Behind Nginx, `/swagger` is proxied to the API (see `ops/docker/nginx/default.conf`).

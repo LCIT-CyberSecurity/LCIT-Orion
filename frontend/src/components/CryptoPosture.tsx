@@ -51,7 +51,7 @@ export function CryptoPosture() {
     {result.error && <p role="alert" className="mb-3 text-sm text-danger">{String(result.error)}</p>}
     {result.loading && <p role="status" className="mb-3 text-sm text-muted">{t("state.loading" as never)}</p>}
     <Card>{rows.length ? <Table><thead><tr>
-      <Th>{t("cryptoPosture.run" as never)}</Th><Th>{t("cryptoPosture.protocol" as never)}</Th><Th>{t("cryptoPosture.target" as never)}</Th><Th>{t("cryptoPosture.state" as never)}</Th><Th>{t("cryptoPosture.result" as never)}</Th><Th>{t("cryptoPosture.time" as never)}</Th>
+      <Th>{t("cryptoPosture.run" as never)}</Th><Th>{t("cryptoPosture.protocol" as never)}</Th><Th>{t("cryptoPosture.target" as never)}</Th><Th>{t("cryptoPosture.state" as never)}</Th><Th>{t("cryptoPosture.result" as never)}</Th><Th>{t("cryptoPosture.configuration" as never)}</Th><Th>{t("cryptoPosture.time" as never)}</Th>
     </tr></thead><tbody>{rows.map(({ run, name, summary, observation, key }) => {
       const verdict = observation.crypto_grade || observation.grade || observation.compliance_status || observation.verdict || "—";
       return <tr key={key}>
@@ -60,6 +60,11 @@ export function CryptoPosture() {
         <Td>{observation.target}{observation.port !== "—" && `:${observation.port}`}</Td>
         <Td><Badge tone={observation.status === "observed" ? "success" : "warning"}>{observation.status}</Badge></Td>
         <Td>{verdict}</Td>
+        <Td><details><summary className="cursor-pointer text-sm">{t("cryptoPosture.showConfiguration" as never)}</summary>
+          {observation.configuration_state === "observed" && observation.configuration && Object.keys(observation.configuration).length > 0
+            ? <pre className="mt-2 max-h-64 max-w-md overflow-auto whitespace-pre-wrap break-words rounded bg-surface-2 p-2 text-xs">{JSON.stringify(observation.configuration, null, 2)}</pre>
+            : <p className="mt-2 text-xs text-muted">{t("cryptoPosture.noConfiguration" as never)}</p>}
+        </details></Td>
         <Td>{run.observed_at ? formatDate(run.observed_at, locale) : "—"}</Td>
       </tr>;
     })}</tbody></Table> : !result.loading && <p className="p-5 text-sm text-muted">{t("cryptoPosture.empty" as never)}</p>}</Card>
@@ -69,5 +74,6 @@ export function CryptoPosture() {
       <Button size="sm" variant="outline" disabled={!data || offset + PAGE >= data.total || result.loading} onClick={() => setOffset(offset + PAGE)}>{t("target.page.next")}</Button>
     </div>
     <p className="mt-3 text-xs text-muted">{t("cryptoPosture.note" as never)}</p>
+    <p className="mt-1 text-xs text-muted">{t("cryptoPosture.configNotNegotiated" as never)}</p>
   </section>;
 }
