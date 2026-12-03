@@ -57,6 +57,7 @@ from orion_app.services.dns_discovery.lookalike import (
 from orion_app.services.schedule_calc import ScheduleError, next_after
 from orion_app.services.schedule_calc import validate as validate_schedule
 from orion_app.services.targets import TargetError, normalize_ports, normalize_target
+from orion_app.services.technical_inventory import list_services as list_inventory_services
 
 router = APIRouter(prefix="/api", tags=["catalog"])
 reader = require_role(Role.AUDITOR)
@@ -314,6 +315,21 @@ def list_targets_page(
     items = [{**target_out(target, classifications[target.id]),
               "dns": reconcile.provenance_of(seen.get(target.id))} for target in rows]
     return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+@router.get("/inventory/services")
+def inventory_services(
+    q: str = Query(default="", max_length=120),
+    protocol: Literal["tcp", "udp"] | None = None,
+    port: int | None = Query(default=None, ge=1, le=65535),
+    target_id: uuid.UUID | None = None,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10_000),
+    db: DbSession = Depends(get_db), _: User = Depends(reader),
+) -> dict:
+    """Browse only persisted service observations; this endpoint never initiates discovery."""
+    return list_inventory_services(db, q=q, protocol=protocol, port=port,
+                                    target_id=target_id, limit=limit, offset=offset)
 
 
 @router.post("/targets", status_code=201)
