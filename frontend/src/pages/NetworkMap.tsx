@@ -1,5 +1,5 @@
 import { Graph, NodeEvent, type NodeData } from "@antv/g6";
-import { ArrowUpRight, CircleHelp, Crosshair, Layers3, Minus, Pencil, Plus, Search, Settings2, X } from "lucide-react";
+import { ArrowUpRight, CircleHelp, Crosshair, Download, Layers3, Minus, Pencil, Plus, Search, Settings2, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
@@ -12,6 +12,7 @@ import { Dialog } from "../components/ui/dialog";
 import { Field, Input, Select, Textarea } from "../components/ui/input";
 import { useI18n } from "../i18n";
 import { mapCardAttributes, positionMapNodes } from "../lib/networkMapGraph";
+import { createMapGraphExport, mapGraphExportCsv } from "../lib/networkMapExport";
 import "../styles/network-map.css";
 
 type SearchItem = { kind: "host" | "si" | "zone" | "device"; id: string; name: string; value?: string; parent_zone_id?: string | null; zone_id?: string | null; si_ids?: string[]; zone_ids?: string[] };
@@ -44,7 +45,10 @@ export default function NetworkMap() {
   const [expandUnassigned, setExpandUnassigned] = useState(false);
   const [mode, setMode] = useState<"si" | "network">("si");
   const [exposureFilter, setExposureFilter] = useState("all");
+  const [objectTypeFilter, setObjectTypeFilter] = useState("all");
+  const [provenanceFilter, setProvenanceFilter] = useState("all");
   const [searchText, setSearchText] = useState("");
+  const [appliedSearchText, setAppliedSearchText] = useState("");
   const [searchItems, setSearchItems] = useState<SearchItem[]>([]);
   const [selected, setSelected] = useState<MapNode>();
   const [host, setHost] = useState<MapHostDetail>();
@@ -91,13 +95,24 @@ export default function NetworkMap() {
       // The SI view shows only equipment in its visible zone level. Equipment belonging to a
       // child zone becomes visible when the user enters that zone, keeping the hierarchy legible.
       if (mode === "network" && graphData?.scope.si && node.kind === "device" && node.zone_id && !visibleZoneIds.has(node.zone_id)) return false;
-      if (exposureFilter === "critical") return Boolean(node.exposure?.severity?.critical);
-      if (exposureFilter === "high") return Boolean(node.exposure?.severity?.critical || node.exposure?.severity?.high);
-      if (exposureFilter === "unscanned") return node.exposure && "unscanned_targets" in node.exposure ? node.exposure.unscanned_targets > 0 : node.kind === "host" && !node.exposure;
+      if (objectTypeFilter !== "all" && node.kind !== objectTypeFilter) return false;
+      if (provenanceFilter !== "all" && (node.kind !== "device" || node.provenance !== provenanceFilter)) return false;
+      if (exposureFilter === "critical" && !node.exposure?.severity?.critical) return false;
+      if (exposureFilter === "high" && !(node.exposure?.severity?.critical || node.exposure?.severity?.high)) return false;
+      if (exposureFilter === "unscanned") {
+        const unscanned = node.exposure && "unscanned_targets" in node.exposure
+          ? node.exposure.unscanned_targets > 0
+          : node.kind === "host" && !node.exposure;
+        if (!unscanned) return false;
+      }
       return true;
     });
-  }, [graphData, exposureFilter, mode, siId, focusTargetId]);
+  }, [graphData, exposureFilter, mode, siId, focusTargetId, objectTypeFilter, provenanceFilter]);
   const nodeById = useMemo(() => new Map(visibleNodes.map((node) => [node.id, node])), [visibleNodes]);
+  const visibleDeviceIds = useMemo(() => new Set(visibleNodes.filter((node) => node.kind === "device").map((node) => node.id.replace(/^device:/, ""))), [visibleNodes]);
+  const visibleLinks = useMemo(() => (graphData?.links ?? []).filter((link) =>
+    visibleDeviceIds.has(link.source_device_id) && visibleDeviceIds.has(link.target_device_id)
+      && (provenanceFilter === "all" || link.provenance === provenanceFilter)), [graphData, visibleDeviceIds, provenanceFilter]);
   const si = systems.find((item) => item.id === siId);
   const zone = zones.find((item) => item.id === zoneId);
   const group = graphData?.scope.group;
@@ -108,6 +123,7 @@ export default function NetworkMap() {
     trailItem = trailItem.parent_zone_id ? zones.find((item) => item.id === trailItem?.parent_zone_id) : undefined;
   }
   const backToParentView = useCallback(() => {
+    setAppliedSearchText("");
     if (zoneId) {
       const parentZoneId = zones.find((item) => item.id === zoneId)?.parent_zone_id ?? "";
       setZoneId(parentZoneId);
@@ -119,6 +135,7 @@ export default function NetworkMap() {
     setHost(undefined);
   }, [groupId, zoneId, zones]);
   const chooseNode = useCallback((node: MapNode) => {
+    setAppliedSearchText("");
     if (node.id) graph.current?.setElementState(node.id, "selected");
     setSelected(node);
     if (node.kind === "si" && node.si_id) { setSiId(node.si_id); setZoneId(""); setGroupId(""); setFocusTargetId(""); setSelected(undefined); }
@@ -203,7 +220,7 @@ export default function NetworkMap() {
     const deviceNodeIds = new Set(visibleNodes.filter((node) => node.kind === "device").map((node) => node.id));
     // A mode switch can render once with the previous graph response still in state.
     // Never combine that stale response's links with the new mode's node set.
-    const edges = graphData.mode === mode ? (graphData.links ?? []).filter((link) =>
+    const edges = graphData.mode === mode ? visibleLinks.filter((link) =>
       deviceNodeIds.has(`device:${link.source_device_id}`) && deviceNodeIds.has(`device:${link.target_device_id}`)).map((link) => ({
       id: `link:${link.id}`, source: `device:${link.source_device_id}`, target: `device:${link.target_device_id}`,
       type: "line", data: { provenance: link.provenance }, style: { zIndex: 2,
@@ -236,7 +253,7 @@ export default function NetworkMap() {
       return instance.fitView({ when: "always", direction: "both" }, reducedMotion() ? false : { duration: 220 })
         .then(() => instance.zoomBy(0.9, reducedMotion() ? false : { duration: 100 }));
     });
-  }, [visibleNodes, graphData, t, mode, zones, viewportWidth, focusTargetId, expandUnassigned]);
+  }, [visibleNodes, visibleLinks, graphData, t, mode, zones, viewportWidth, focusTargetId, expandUnassigned]);
 
   useEffect(() => {
     function escape(event: KeyboardEvent) {
@@ -279,6 +296,7 @@ export default function NetworkMap() {
   }
   function openSearchResult(item: SearchItem) {
     setSearchItems([]); setSearchText(item.name);
+    setAppliedSearchText(item.name);
     if (item.kind === "si") { setSiId(item.id); setZoneId(""); setGroupId(""); setFocusTargetId(""); setSelected(undefined); return; }
     if (item.kind === "zone") { setSiId(zones.find((candidate) => candidate.id === item.id)?.si_ids[0] ?? ""); setZoneId(item.id); setGroupId(""); setFocusTargetId(""); setSelected(undefined); return; }
     if (item.kind === "host") {
@@ -365,30 +383,58 @@ export default function NetworkMap() {
   const selectedZone = zones.find((item) => item.id === zoneId);
   const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
+  function downloadGraph(format: "json" | "csv") {
+    if (!graphData) return;
+    const data = createMapGraphExport(graphData, visibleNodes, visibleLinks, {
+      si: graphData.scope.si?.name ?? "", zone: graphData.scope.zone?.name ?? "", group: graphData.scope.group?.name ?? "",
+      objectType: objectTypeFilter, provenance: provenanceFilter, exposure: exposureFilter, search: appliedSearchText,
+    });
+    const contents = format === "json" ? JSON.stringify(data, null, 2) : mapGraphExportCsv(data);
+    const blob = new Blob([contents], { type: format === "json" ? "application/json;charset=utf-8" : "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `orion-network-map.${format}`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   return <div className="network-map-page">
     <PageHeader title={t("map.title")} subtitle={t("map.subtitle")} />
     <ErrorNote error={error} />
     <section className="network-map-shell" aria-label={t("map.title")}>
       <div className="network-map-toolbar">
         <div className="network-map-crumbs">
-          <button type="button" onClick={() => { setSiId(""); setZoneId(""); setGroupId(""); setFocusTargetId(""); setSelected(undefined); setHost(undefined); }} className={!siId ? "is-current" : ""}>{t("map.global")}</button>
-          {si && <><span>/</span><button type="button" onClick={() => { setZoneId(""); setGroupId(""); setSelected(undefined); }}>{si.name}</button></>}
+          <button type="button" onClick={() => { setAppliedSearchText(""); setSiId(""); setZoneId(""); setGroupId(""); setFocusTargetId(""); setSelected(undefined); setHost(undefined); }} className={!siId ? "is-current" : ""}>{t("map.global")}</button>
+          {si && <><span>/</span><button type="button" onClick={() => { setAppliedSearchText(""); setZoneId(""); setGroupId(""); setSelected(undefined); }}>{si.name}</button></>}
           {group && <><span>/</span><button type="button" className="is-current">{group.name}</button></>}
-          {zoneTrail.map((item, index) => <Fragment key={item.id}><span>/</span><button type="button" className={index === zoneTrail.length - 1 ? "is-current" : ""} onClick={() => { setZoneId(item.id); setGroupId(""); }}>{item.name}</button></Fragment>)}
+          {zoneTrail.map((item, index) => <Fragment key={item.id}><span>/</span><button type="button" className={index === zoneTrail.length - 1 ? "is-current" : ""} onClick={() => { setAppliedSearchText(""); setZoneId(item.id); setGroupId(""); }}>{item.name}</button></Fragment>)}
           {(zoneId || groupId) && <Button type="button" variant="ghost" size="icon" aria-label={t("map.backToParent" as never)} title={t("map.backToParent" as never)} onClick={backToParentView}><X size={16} /></Button>}
         </div>
         <div className="network-map-tools">
-          <label className="network-map-search"><Search size={16} /><input value={searchText} placeholder={t("map.search")} onChange={(event) => setSearchText(event.target.value)} onKeyDown={(event) => event.key === "Enter" && void runSearch()} /><button type="button" aria-label={t("action.search")} onClick={() => void runSearch()}><Search size={15} /></button></label>
+          <label className="network-map-search"><Search size={16} /><input value={searchText} placeholder={t("map.search")} onChange={(event) => { setSearchText(event.target.value); setAppliedSearchText(""); }} onKeyDown={(event) => event.key === "Enter" && void runSearch()} /><button type="button" aria-label={t("action.search")} onClick={() => void runSearch()}><Search size={15} /></button></label>
           {searchItems.length > 0 && <div className="network-map-search-results">{searchItems.map((item) => <button key={`${item.kind}:${item.id}`} onClick={() => openSearchResult(item)}>{item.name}<small>{item.kind === "host" ? item.value : item.kind}</small></button>)}</div>}
-          <Select aria-label={t("map.systems")} value={siId} onChange={(event) => { setSiId(event.target.value); setZoneId(""); setGroupId(""); setFocusTargetId(""); setSelected(undefined); setHost(undefined); }}>
+          <Select aria-label={t("map.systems")} value={siId} onChange={(event) => { setAppliedSearchText(""); setSiId(event.target.value); setZoneId(""); setGroupId(""); setFocusTargetId(""); setSelected(undefined); setHost(undefined); }}>
             <option value="">{t("map.global")}</option>{systems.filter((item) => !item.parent_id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </Select>
-          <Select aria-label={t("map.zone")} value={zoneId} onChange={(event) => { const selectedZone = zones.find((item) => item.id === event.target.value); setSiId(selectedZone?.si_ids[0] ?? siId); setZoneId(event.target.value); setGroupId(""); setFocusTargetId(""); setSelected(undefined); setHost(undefined); }}>
+          <Select aria-label={t("map.zone")} value={zoneId} onChange={(event) => { setAppliedSearchText(""); const selectedZone = zones.find((item) => item.id === event.target.value); setSiId(selectedZone?.si_ids[0] ?? siId); setZoneId(event.target.value); setGroupId(""); setFocusTargetId(""); setSelected(undefined); setHost(undefined); }}>
             <option value="">{t("map.zone")}</option>{zones.map((item) => <option key={item.id} value={item.id}>{item.parent_zone_id ? "↳ " : ""}{item.name}</option>)}
           </Select>
           <Select aria-label={t("map.filter.all")} value={exposureFilter} onChange={(event) => setExposureFilter(event.target.value)}>
             <option value="all">{t("map.filter.all")}</option><option value="critical">{t("map.filter.critical")}</option><option value="high">{t("map.filter.high")}</option><option value="unscanned">{t("map.filter.unscanned")}</option>
           </Select>
+          <Select aria-label={t("map.filter.objectType" as never)} value={objectTypeFilter} onChange={(event) => setObjectTypeFilter(event.target.value)}>
+            <option value="all">{t("map.filter.objectTypeAll" as never)}</option>{["si", "zone", "group", "host", "device", "unassigned"].map((kind) => <option key={kind} value={kind}>{t(`map.kind.${kind}` as never)}</option>)}
+          </Select>
+          <Select aria-label={t("map.filter.provenance" as never)} value={provenanceFilter} onChange={(event) => setProvenanceFilter(event.target.value)}>
+            <option value="all">{t("map.filter.provenanceAll" as never)}</option>{["DECLARED", "OBSERVED", "INFERRED"].map((source) => <option key={source} value={source}>{t(`map.provenance.${source}` as never)}</option>)}
+          </Select>
+          <div className="flex gap-2">
+            <Button type="button" size="sm" variant="outline" disabled={!graphData} onClick={() => downloadGraph("json")}><Download size={15} />JSON</Button>
+            <Button type="button" size="sm" variant="outline" disabled={!graphData} onClick={() => downloadGraph("csv")}><Download size={15} />CSV</Button>
+          </div>
           <div className="network-map-segmented" role="group" aria-label={t("map.mode.si")}>
             <button type="button" aria-pressed={mode === "si"} onClick={() => setMode("si")}><Layers3 size={15} />{t("map.mode.si")}</button>
             <button type="button" aria-pressed={mode === "network"} onClick={() => setMode("network")}><CircleHelp size={15} />{t("map.mode.network")}</button>
@@ -409,6 +455,7 @@ export default function NetworkMap() {
           {loading && !summary && <div className="network-map-overlay">{t("map.loading")}</div>}
           {!loading && graphData && allNodes.length === 0 && summary?.totals.targets === 0 && <div className="network-map-empty"><MapIconFallback /><h2>{t("map.empty")}</h2></div>}
           {!loading && graphData && summary?.totals.targets !== 0 && allNodes.length === 0 && <div className="network-map-empty"><h2>{t("map.emptyGraph")}</h2></div>}
+          {!loading && graphData && allNodes.length > 0 && visibleNodes.length === 0 && <div className="network-map-empty"><h2>{t("map.filter.empty" as never)}</h2></div>}
           <div className="network-map-canvas" ref={stage} />
           <div className="network-map-canvas-actions">
             <button type="button" aria-label={t("map.zoomIn")} onClick={() => void graph.current?.zoomBy(1.2, reducedMotion() ? false : { duration: 180 })}><Plus size={16} /></button>
