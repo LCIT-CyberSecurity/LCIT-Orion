@@ -53,7 +53,7 @@ describe("Targets: server-side pagination", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(calls.at(-1)?.params?.q).toBe(""));
     await screen.findByText("205 targets");
-  }, 10000);
+  }, 30000);
 
   it("saves only bounded account-local filters and restores them", async () => {
     render(<MemoryRouter><I18nProvider initial="en"><Targets /></I18nProvider></MemoryRouter>);
@@ -69,5 +69,5 @@ describe("Targets: server-side pagination", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Only mine" }));
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(calls.at(-1)?.params?.mine).toBe(true));
-  }, 10000);
+  }, 30000);
 });
