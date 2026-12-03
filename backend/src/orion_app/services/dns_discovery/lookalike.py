@@ -240,5 +240,5 @@ async def run_monitor(domain: str, options: dict[str, Any], *, lookup: Lookup | 
         "queries": getattr(lookup, "queries", 0), "completed_at": datetime.now(UTC).isoformat(),
         "sources": {"dns": True, "ct": bool(options.get("ct_enabled", False) and ct_fetch),
                     "rdap": bool(options.get("rdap_enabled", False) and rdap_fetch and options.get("max_rdap", 0))},
-        "partial": any(o.get("dns_status") == "inconclusive" or o.get("ct_status") == "error" or o.get("status") == "cancelled" for o in observations),
+        "partial": any(o.get("dns_status") == "inconclusive" or o.get("ct_status") == "error" or o.get("rdap_status") == "error" or o.get("status") == "cancelled" for o in observations),
     }
