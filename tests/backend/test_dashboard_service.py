@@ -54,6 +54,7 @@ def test_no_data_gives_no_rate_and_no_invented_values(db):
     p = dashboard.posture(db, [])
     assert p["endpoints"] == {"total": 0, "compliant": 0, "non_compliant": 0, "unevaluated": 0, "rate": None}
     assert p["certificates"]["items"] == [] and p["vigilance"] == []
+    assert p["pki_coverage"]["endpoint_total"] == 0 and p["pki_coverage"]["certificate_not_observed"] == 0
     assert dashboard.trend(db, [], None)["points"] == []
 
 
@@ -115,6 +116,22 @@ def test_certificates_are_deduplicated_by_fingerprint_and_aged_since_the_scan(db
     c = dashboard.posture(db, finished(db))["certificates"]
     assert (c["expired"], c["expiring"]) == (1, 1)  # B: 1 - 2 days elapsed -> expired; A: 10 - 2 = 8 days; C is far away; e has no data
     assert [(i["remaining_days"], i["endpoints"]) for i in c["items"]] == [(-1, 1), (8, 2)]
+
+
+def test_pki_coverage_uses_latest_basis_and_keeps_unobserved_and_unknown_states_separate(db):
+    d = definition(db)
+    classifications = ["PUBLIC_TRUSTED", "PRIVATE_TRUSTED", "UNTRUSTED", "NOT_TESTED", "ERROR", None]
+    entries = []
+    for index, classification in enumerate(classifications):
+        cert = {"certificate": {"fingerprint": f"fp-{index}", "trust_classification": classification}} if index < 5 else {}
+        entries.append((f"host-{index}", f"10.0.0.{index + 1}", "compliant", cert))
+    run(db, d, age_days=45, status="partial", endpoints=entries)
+    coverage = dashboard.posture(db, finished(db))["pki_coverage"]
+    assert (coverage["basis_run_count"], coverage["endpoint_total"], coverage["certificate_observed"], coverage["certificate_not_observed"]) == (1, 6, 5, 1)
+    assert coverage["trust"] == {"public_trusted": 1, "private_trusted": 1, "untrusted": 1, "not_tested": 1, "error": 1, "unclassified": 0}
+    assert coverage["freshness_window_days"] == 30 and coverage["stale_basis_run_count"] == 1
+    assert coverage["latest_observed_at"] and coverage["oldest_observed_at"]
+    assert {item["trust_state"] for item in coverage["examples"]} == {"UNTRUSTED", "NOT_TESTED", "ERROR"}
 
 
 def test_policies_are_listed_and_a_mix_is_flagged(db):

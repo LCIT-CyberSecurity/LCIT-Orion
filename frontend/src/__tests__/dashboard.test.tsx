@@ -18,11 +18,15 @@ const posture: Posture = {
   endpoints: { total: 10, compliant: 6, non_compliant: 2, unevaluated: 2, rate: 75 },
   findings: { critical: { unique: 0, endpoints: 0 }, high: { unique: 2, endpoints: 3 }, occurrences: 3 },
   certificates: { expired: 1, expiring: 1, items: [{ subject: "CN=old.example.org", valid_until: "x", remaining_days: -3, endpoints: 2, run_id: "r1" }, { subject: "CN=soon.example.org", valid_until: "y", remaining_days: 12, endpoints: 1, run_id: "r2" }] },
+  pki_coverage: { basis_run_count: 2, partial_basis_run_count: 1, endpoint_total: 0, certificate_observed: 0, certificate_not_observed: 0,
+    trust: { public_trusted: 0, private_trusted: 0, untrusted: 0, not_tested: 0, error: 0, unclassified: 0 }, freshness_window_days: 30,
+    stale_basis_run_count: 0, latest_observed_at: null, oldest_observed_at: null, examples: [] },
   vigilance: [{ finding_id: "TLS_DEPRECATED_VERSION", title: "Deprecated TLS Version Enabled", category: "TLS Versions", severity: "high", endpoints: 3, run_id: "r1" },
               { finding_id: "ecdhe_groups", title: "ecdhe_groups", category: "complementary_check", severity: null, endpoints: 1, run_id: "r2" }],
 };
 const empty: Posture = { ...posture, scans: 0, mixed_policies: false, policies: [], endpoints: { total: 0, compliant: 0, non_compliant: 0, unevaluated: 0, rate: null },
-  findings: { critical: { unique: 0, endpoints: 0 }, high: { unique: 0, endpoints: 0 }, occurrences: 0 }, certificates: { expired: 0, expiring: 0, items: [] }, vigilance: [] };
+  findings: { critical: { unique: 0, endpoints: 0 }, high: { unique: 0, endpoints: 0 }, occurrences: 0 }, certificates: { expired: 0, expiring: 0, items: [] },
+  pki_coverage: { ...posture.pki_coverage, basis_run_count: 0, partial_basis_run_count: 0 }, vigilance: [] };
 
 describe("SecurityKpis", () => {
   it("shows the four indicators with their detail and explanation", () => {
