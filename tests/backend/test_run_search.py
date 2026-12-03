@@ -50,6 +50,9 @@ def test_run_search_pages_more_than_500_and_combines_filters(user, user2, audito
             ("mine", {"mine": "true"}),
         ]
         for filter_name, params in filters:
+            # Keep each assertion scoped to this test's runs; the shared API search may also
+            # contain completed fixtures created by earlier tests in the same suite.
+            params = {**params, "q": f"history-{token}"}
             response = auditor.get("/api/scan-runs/search", params=params)
             assert response.status_code == 200 and response.json()["total"] == 505, (filter_name, response.text)
         found: list[dict] = []
