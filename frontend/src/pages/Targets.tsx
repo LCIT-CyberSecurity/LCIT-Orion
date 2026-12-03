@@ -21,6 +21,7 @@ import { Field, Input, Select, Textarea } from "../components/ui/input";
 import { Table, Td, Th } from "../components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { useI18n } from "../i18n";
+import { loadSavedInventoryViews, removeInventoryView, saveInventoryView, type InventoryFilters } from "../lib/savedInventoryViews";
 
 /** Same classes as the server: a "/" means a subnet, an IPv4/IPv6 literal an address, anything else a host name. */
 function detectKind(value: string): "fqdn" | "ip" | "cidr" {
@@ -231,6 +232,11 @@ export default function Targets() {
   const [editG, setEditG] = useState<Group | undefined>();
   const [err, setErr] = useState<unknown>();
   const [siForm, setSiForm] = useState({ name: "", parent_id: "" });
+  const [savedViews, setSavedViews] = useState(() => user?.id ? loadSavedInventoryViews(user.id) : []);
+  const [savedViewId, setSavedViewId] = useState("");
+  const [savedViewName, setSavedViewName] = useState("");
+  const [savedViewError, setSavedViewError] = useState(false);
+  useEffect(() => { setSavedViews(user?.id ? loadSavedInventoryViews(user.id) : []); }, [user?.id]);
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(q), 300);
     return () => window.clearTimeout(timer);
@@ -283,6 +289,25 @@ export default function Targets() {
     if (value) exportParams.set(key, value);
   }
   const exportExtension = exportFormat === "text" ? "txt" : exportFormat;
+  const currentFilters: InventoryFilters = { tab: selectedTab as InventoryFilters["tab"], tag, si, mine, origin: origin === "dns" ? "dns" : "" };
+  function applySavedView() {
+    const view = savedViews.find((item) => item.id === savedViewId);
+    if (!view) return;
+    setSelectedTab(view.filters.tab); setTag(view.filters.tag); setSi(view.filters.si); setMine(view.filters.mine); setOrigin(view.filters.origin);
+    setQ(""); setSearch(""); setImported(""); setOffset(0); setSavedViewError(false);
+  }
+  function saveCurrentView() {
+    if (!user?.id) { setSavedViewError(true); return; }
+    const next = saveInventoryView(user.id, savedViewName, currentFilters);
+    if (!next) { setSavedViewError(true); return; }
+    setSavedViews(next); setSavedViewName(""); setSavedViewId(next[next.length - 1].id); setSavedViewError(false);
+  }
+  function deleteSavedView() {
+    if (!user?.id || !savedViewId) return;
+    const next = removeInventoryView(user.id, savedViewId);
+    if (!next) { setSavedViewError(true); return; }
+    setSavedViews(next); setSavedViewId(""); setSavedViewError(false);
+  }
 
   return (
     <>
@@ -298,6 +323,13 @@ export default function Targets() {
             <Select aria-label="Tag" className="w-40" value={tag} onChange={(e) => setTag(e.target.value)}><option value="">{t("filter.allTags")}</option>{tags.data?.map((x) => <option key={x.id} value={x.name}>{x.name}</option>)}</Select>
             <Select aria-label={t("target.prov.filter")} className="w-44" value={origin} onChange={(e) => setOrigin(e.target.value)}><option value="">{t("target.prov.all")}</option><option value="dns">{t("target.prov.dns")}</option></Select>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />{t("scans.onlyMine")}</label>
+            <div className="flex flex-wrap items-center gap-2" aria-label={t("inventoryViews.title" as never)}>
+              <Input aria-label={t("inventoryViews.name" as never)} className="w-36" maxLength={80} value={savedViewName} onChange={(e) => setSavedViewName(e.target.value)} placeholder={t("inventoryViews.name" as never)} />
+              <Button size="sm" variant="outline" disabled={!savedViewName.trim() || savedViews.length >= 20} onClick={saveCurrentView}>{t("inventoryViews.save" as never)}</Button>
+              <Select aria-label={t("inventoryViews.saved" as never)} className="w-40" value={savedViewId} onChange={(e) => setSavedViewId(e.target.value)}><option value="">{t("inventoryViews.saved" as never)}</option>{savedViews.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}</Select>
+              <Button size="sm" variant="outline" disabled={!savedViewId} onClick={applySavedView}>{t("inventoryViews.apply" as never)}</Button>
+              <Button size="sm" variant="outline" disabled={!savedViewId} onClick={deleteSavedView}>{t("inventoryViews.delete" as never)}</Button>
+            </div>
             <div className="ml-auto flex flex-wrap gap-2">
               <Select aria-label={t("target.exportFormat")} className="w-28" value={exportFormat} onChange={(e) => setExportFormat(e.target.value as "text" | "csv" | "json")}>
                 <option value="text">{t("target.exportFormat.text")}</option><option value="csv">CSV</option><option value="json">JSON</option>
@@ -308,6 +340,7 @@ export default function Targets() {
               <Button onClick={() => { setEditT(undefined); setDialog("target"); }}><Plus />{t("target.new")}</Button>
             </div>
           </div>
+          {savedViewError && <p role="alert" className="mb-3 text-sm text-danger">{t("inventoryViews.storageError" as never)}</p>}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-sm" aria-live="polite">
             <span>{t("target.page.count", { total: targets.data?.total ?? 0 })}</span>
             {(q || tag || si || mine || origin || imported || requestedTarget) && <Button size="sm" variant="outline" onClick={() => { setQ(""); setSearch(""); setTag(""); setSi(""); setMine(false); setOrigin(""); setImported(""); setOffset(0); setSearchParams((prev) => { const next = new URLSearchParams(prev); next.delete("target"); return next; }, { replace: true }); }}>{t("target.page.clear")}</Button>}
