@@ -19,6 +19,8 @@ A JSON API to consult scan results, documented in **Swagger UI** at `https://<se
 
 The authenticated WebUI endpoint `GET /api/certificate-inventory` provides a cross-run view of leaf certificate metadata already stored on completed or partial scans. It supports `q`, `validity=expired|7|30|90`, `mine`, `si`, and bounded `limit`/`offset` pagination. Fingerprints are used to group observations; certificates without fingerprints stay separate. Each returned certificate includes its source endpoints and runs. The endpoint never returns PEM or private key material, and reports when its bounded source window was truncated.
 
+The authenticated WebUI endpoint `GET /api/crypto-posture` also accepts `result=compliant|non_compliant|indeterminate`, optionally with `protocol=tls|ssh|ipsec`. It filters by each protocol's persisted verdict; `indeterminate` TLS rows include only missing, `error`, or `not_tested` compliance states, and no score is shared across protocols.
+
 Data semantics: values are those collected by the engine. Anything not collected is `null` (for instance the certificate start of validity, which the engine does not store, or `summary` on a scan that has no results). A finding on an endpoint that was not tested again is `not_retested`, never `fixed`.
 
 Notes: the internal `/api/docs` and `/api/openapi.json` are no longer published; `/swagger` is the only API documentation. Behind Nginx, `/swagger` is proxied to the API (see `ops/docker/nginx/default.conf`).

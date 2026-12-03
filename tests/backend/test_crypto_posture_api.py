@@ -43,6 +43,14 @@ def test_crypto_posture_preserves_per_protocol_results_and_non_tested_state(user
         assert protocols["ipsec"]["enabled"] is True
         assert protocols["ipsec"]["observations"][0]["verdict"] == "indeterminate"
         assert user.get("/api/crypto-posture", params={"protocol": "ipsec"}).json()["items"][0]["protocols"]["ipsec"]["state"] == "observed"
+        ssh_indeterminate = user.get("/api/crypto-posture", params={"protocol": "ssh", "result": "indeterminate"})
+        assert ssh_indeterminate.status_code == 200 and ssh_indeterminate.json()["total"] == 1
+        assert list(ssh_indeterminate.json()["items"][0]["protocols"]) == ["ssh"]
+        compliant_tls = user.get("/api/crypto-posture", params={"protocol": "tls", "result": "compliant"})
+        assert compliant_tls.status_code == 200 and compliant_tls.json()["items"][0]["protocols"]["tls"]["observations"][0]["compliance_status"] == "compliant"
+        no_ipsec_pass = user.get("/api/crypto-posture", params={"protocol": "ipsec", "result": "compliant"})
+        assert no_ipsec_pass.status_code == 200 and no_ipsec_pass.json()["total"] == 0
+        assert user.get("/api/crypto-posture", params={"result": "unknown"}).status_code == 422
         assert httpx.get(f"{API}/api/crypto-posture").status_code == 401
     finally:
         with DbSession(engine) as db:
