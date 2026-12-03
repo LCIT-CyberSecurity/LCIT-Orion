@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time as datetime_time, timedelta
 from pathlib import Path
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
@@ -125,6 +126,50 @@ def list_runs(mine: bool = False, status: str | None = None, definition_id: uuid
     stmt = results.filter_runs(select(ScanRun).order_by(ScanRun.queued_at.desc()).limit(min(limit, 500)), db, mine_of=user if mine else None,
                                status=status, definition_id=definition_id, tag=tag, si=si)
     return [run_out(r) for r in db.execute(stmt).scalars()]
+
+
+@router.get("/scan-runs/search")
+def search_runs(
+    q: str = Query(default="", max_length=200),
+    status: Literal["queued", "running", "completed", "partial", "failed", "cancelled", "expired"] | None = None,
+    date_from: date | None = None, date_to: date | None = None,
+    definition_id: uuid.UUID | None = None, tag: str | None = Query(default=None, max_length=60),
+    si: uuid.UUID | None = None, mine: bool = False, run_id: uuid.UUID | None = None,
+    with_reports: bool = False,
+    limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0, le=1_000_000),
+    db: DbSession = Depends(get_db), user: User = Depends(auditor),
+) -> dict:
+    """Search persisted runs and recorded endpoints in SQL; no configured-but-unobserved host is inferred."""
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(422, "date_from must be on or before date_to")
+    stmt = results.filter_runs(select(ScanRun), db, mine_of=user if mine else None,
+                               status=status, definition_id=definition_id, tag=tag, si=si)
+    if run_id:
+        stmt = stmt.where(ScanRun.id == run_id)
+    if with_reports:
+        stmt = stmt.where(ScanRun.report_files.is_not(None), ScanRun.report_files != [])
+    if date_from:
+        lower = datetime.combine(date_from, datetime_time.min, tzinfo=UTC)
+        stmt = stmt.where(func.coalesce(ScanRun.finished_at, ScanRun.queued_at) >= lower)
+    if date_to:
+        run_timestamp = func.coalesce(ScanRun.finished_at, ScanRun.queued_at)
+        if date_to == date.max:
+            stmt = stmt.where(run_timestamp <= datetime.max.replace(tzinfo=UTC))
+        else:
+            upper = datetime.combine(date_to + timedelta(days=1), datetime_time.min, tzinfo=UTC)
+            stmt = stmt.where(run_timestamp < upper)
+    if q:
+        escaped_q = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped_q}%"
+        observed_endpoint_runs = select(RunEndpoint.run_id).where(or_(
+            RunEndpoint.hostname.ilike(pattern, escape="\\"),
+            RunEndpoint.ip_address.ilike(pattern, escape="\\"),
+            RunEndpoint.endpoint_id.ilike(pattern, escape="\\"),
+        ))
+        stmt = stmt.where(or_(ScanRun.name.ilike(pattern, escape="\\"), ScanRun.id.in_(observed_endpoint_runs)))
+    total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+    rows = db.execute(stmt.order_by(ScanRun.queued_at.desc(), ScanRun.id.desc()).offset(offset).limit(limit)).scalars().all()
+    return {"items": [run_out(row) for row in rows], "total": total, "limit": limit, "offset": offset}
 
 
 @router.get("/scan-runs/{run_id}")

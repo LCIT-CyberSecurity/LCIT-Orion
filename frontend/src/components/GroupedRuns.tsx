@@ -20,7 +20,6 @@ export function GroupedRuns({ runs, canDelete, canCancel, onRescan, onDelete, on
 }) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const [q, setQ] = useState("");
   const groups = useMemo<Group[]>(() => {
     const map = new Map<string, Group>();
     const newestFirst = [...runs].sort((a, b) => b.queued_at.localeCompare(a.queued_at));
@@ -30,8 +29,8 @@ export function GroupedRuns({ runs, canDelete, canCancel, onRescan, onDelete, on
       g.runs.push(r); map.set(key, g);
     }
     // Maps keep insertion order: the group of the most recent run comes first.
-    return [...map.values()].filter((g) => g.name.toLowerCase().includes(q.toLowerCase()));
-  }, [runs, q]);
+    return [...map.values()];
+  }, [runs]);
   const toggle = (key: string) => setOpen((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
 
   const reportButton = (r: Run) => <>
@@ -49,7 +48,6 @@ export function GroupedRuns({ runs, canDelete, canCancel, onRescan, onDelete, on
 
   return (
     <div>
-      <div className="filter-bar"><input type="search" className="compact" style={{ width: 260 }} placeholder={t("scans.search")} aria-label={t("scans.search")} value={q} onChange={(e) => setQ(e.target.value)} /></div>
       {!groups.length ? <Empty>{t("scans.none")}</Empty> : (
         <div className="table-scroll">
           <table className="simple-table">

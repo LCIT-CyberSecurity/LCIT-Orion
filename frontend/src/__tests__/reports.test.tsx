@@ -27,7 +27,7 @@ const run: Run = {
 
 describe("Reports page", () => {
   it("opens HTML reports inline in a new tab while keeping other formats as downloads", async () => {
-    apiMock.mockImplementation(async (path: string) => path === "/scan-runs" ? [run] : []);
+    apiMock.mockImplementation(async (path: string) => path === "/scan-runs/search" ? { items: [run], total: 1, limit: 100, offset: 0 } : []);
     render(<MemoryRouter><I18nProvider><Reports /></I18nProvider></MemoryRouter>);
 
     const html = await screen.findByRole("link", { name: "HTML" });
@@ -42,9 +42,19 @@ describe("Reports page", () => {
   });
 
   it("filters reports by format and preserves legacy single-report links", async () => {
-    apiMock.mockImplementation(async (path: string) => path === "/scan-runs" ? [run] : []);
+    apiMock.mockImplementation(async (path: string) => path === "/scan-runs/search" ? { items: [run], total: 1, limit: 100, offset: 0 } : []);
     render(<MemoryRouter initialEntries={["/scans?tab=reports&run_id=run-1&format=html"]}><I18nProvider initial="en"><Reports embedded /></I18nProvider></MemoryRouter>);
     expect(await screen.findByRole("link", { name: "HTML" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "CSV" })).toBeNull();
+  });
+
+  it("sends shareable history filters to the paginated search endpoint", async () => {
+    apiMock.mockImplementation(async (path: string) => path === "/scan-runs/search" ? { items: [run], total: 1, limit: 100, offset: 0 } : []);
+    render(<MemoryRouter initialEntries={["/scans?tab=reports&q=Home&status=completed&from=2026-11-17&to=2026-11-17&definition_id=def-1&tag=prod&si=si-1&mine=true&run_id=run-1&offset=0"]}><I18nProvider initial="en"><Reports embedded /></I18nProvider></MemoryRouter>);
+    await screen.findByRole("link", { name: "HTML" });
+    expect(apiMock).toHaveBeenCalledWith("/scan-runs/search", { params: expect.objectContaining({
+      q: "Home", status: "completed", date_from: "2026-11-17", date_to: "2026-11-17", definition_id: "def-1",
+      tag: "prod", si: "si-1", mine: true, run_id: "run-1", with_reports: true, limit: "100", offset: "0",
+    }) });
   });
 });
