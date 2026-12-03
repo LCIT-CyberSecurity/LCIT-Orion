@@ -1,7 +1,9 @@
 """Add protocol sections to the primary scan report without mixing observation types."""
 from __future__ import annotations
 
+import csv
 import html
+import io
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +24,12 @@ def _section(section_id: str, title: str, summary: str, content: str) -> str:
     return (f'<section class="panel report-chapter" id="{_esc(section_id)}"><div class="section-heading">'
             f'<div><p class="eyebrow">Control results</p><h2>{_esc(title)}</h2>'
             f'<p class="section-subtitle">{_esc(summary)}</p></div></div>{content}</section>')
+
+
+def _csv_safe(value: Any) -> Any:
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
 
 
 def _result_state(observations: list[dict], status: str, *, response_status: str | None = "observed") -> str:
@@ -222,6 +230,23 @@ def _markdown_sections(snapshot: dict, outcome: dict, status: str) -> str:
         parts += ["## UDP discovery", "", "Empty datagrams only; no application response data is retained. Silent probes remain open|filtered and indeterminate.", "",
                   _md_table(("Target", "UDP", "State", "Response", "Method", "Source", "Probe", "Zone", "Observed at", "Confidence", "Limitation"),
                             [(item.get("target"), item.get("port"), item.get("state"), item.get("response_kind"), item.get("method"), item.get("source"), item.get("probe_location"), ", ".join(item.get("zones") or []), item.get("observed_at"), item.get("confidence"), item.get("limitation")) for item in observations]), ""]
+    remote = outcome.get("remote_probe_observations") or []
+    if remote:
+        parts += [
+            "## Remote exposure by observation zone",
+            "",
+            "Each row is a stored measurement from one probe and zone. Unknown, incomplete, or silent results do not prove that a service is absent or closed.",
+            "",
+            _md_table(
+                ("Target", "Engine", "Protocol", "Port", "Probe", "Zone", "State", "Observed at", "Limitation"),
+                [
+                    (item.get("target"), item.get("engine"), item.get("protocol"), item.get("port"),
+                     item.get("probe"), item.get("zone"), item.get("state"), item.get("observed_at"), item.get("limitation"))
+                    for item in remote
+                ],
+            ),
+            "",
+        ]
     return "\n".join(parts).rstrip()
 
 
@@ -301,6 +326,22 @@ def build_sections(snapshot: dict, outcome: dict) -> tuple[list[tuple[str, str]]
         sections.append(_section("control-udp-discovery", "UDP discovery", "Empty datagrams only. Silent UDP probes are open|filtered and indeterminate.",
                                  _table(("Target", "UDP", "State", "Response", "Method", "Source", "Probe", "Zone", "Observed at", "Confidence", "Limitation"), rows)))
         links.append(("control-udp-discovery", "UDP discovery"))
+    remote = outcome.get("remote_probe_observations") or []
+    if remote:
+        rows = [
+            (item.get("target"), item.get("engine"), item.get("protocol"), item.get("port"),
+             item.get("probe"), item.get("zone"), item.get("state"), item.get("observed_at"), item.get("limitation"))
+            for item in remote
+        ]
+        sections.append(
+            _section(
+                "remote-exposure-matrix",
+                "Remote exposure by observation zone",
+                "Each row is a stored measurement from one probe and zone. Unknown, incomplete, or silent results do not prove that a service is absent or closed.",
+                _table(("Target", "Engine", "Protocol", "Port", "Probe", "Zone", "State", "Observed at", "Limitation"), rows),
+            )
+        )
+        links.append(("remote-exposure-matrix", "Remote exposure"))
     markdown = _markdown_sections(snapshot, outcome, status)
     return links, "".join(sections), markdown
 
@@ -314,7 +355,8 @@ def finalize_multiprotocol_reports(snapshot: dict, outcome: dict, export_dir: Pa
     quic_enabled = bool(snapshot.get("quic"))
     udp_enabled = bool((snapshot.get("udp_discovery") or {}).get("enabled"))
     nse_enabled = bool(((snapshot.get("service_identification") or {}).get("nse") or {}).get("enabled"))
-    if len(controls) < 2 and not mail_enabled and not service_enabled and not quic_enabled and not http_enabled and not udp_enabled and not os_enabled and not nse_enabled:
+    remote_rows = outcome.get("remote_probe_observations") or []
+    if len(controls) < 2 and not mail_enabled and not service_enabled and not quic_enabled and not http_enabled and not udp_enabled and not os_enabled and not nse_enabled and not remote_rows:
         return []
     links, sections, markdown_sections = build_sections(snapshot, outcome)
     formats = set(snapshot.get("export_formats") or [])
@@ -337,4 +379,16 @@ def finalize_multiprotocol_reports(snapshot: dict, outcome: dict, export_dir: Pa
             md_path.parent.mkdir(parents=True, exist_ok=True)
             md_path.write_text("# Multiprotocol security report\n\n" + markdown_sections + "\n", encoding="utf-8")
             files.append(str(md_path))
+    if "csv" in formats and remote_rows:
+        csv_path = export_dir / run_id / "remote-exposure-matrix.csv"
+        csv_path.parent.mkdir(parents=True, exist_ok=True)
+        stream = io.StringIO(newline="")
+        fields = ("target", "engine", "protocol", "port", "probe", "zone", "state", "observed_at", "limitation")
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        for item in remote_rows:
+            row = {key: _csv_safe(item.get(key)) for key in fields}
+            writer.writerow(row)
+        csv_path.write_text(stream.getvalue(), encoding="utf-8")
+        files.append(str(csv_path))
     return files[len(outcome.get("written_files") or []):]

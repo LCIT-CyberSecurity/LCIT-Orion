@@ -45,6 +45,7 @@ vi.mock("@antv/g6", () => ({
 
 const calls: { path: string; params?: Record<string, string | boolean | undefined>; body?: unknown }[] = [];
 let showServiceObservations = false;
+let showRemoteObservations = false;
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ atLeast: () => true }) }));
 vi.mock("../api/client", async (original) => ({
   ...(await original<typeof import("../api/client")>()),
@@ -83,7 +84,7 @@ vi.mock("../api/client", async (original) => ({
       if (options.params?.si_id) return { scope: { si: { id: "si-1", name: "Production", description: "" } }, mode: "si", nodes: [{ id: "zone:zone-1", kind: "zone", name: "Public DMZ", zone_id: "zone-1", zone_type: "dmz" }], links: [], truncated: false };
       return { scope: {}, mode: "si", nodes: [{ id: "si:si-1", kind: "si", name: "Production", si_id: "si-1", exposure: { targets: 1, scanned_targets: 0, unscanned_targets: 1, severity: {} } }], links: [], truncated: false };
     }
-    if (path === "/map/hosts/host-1") return { target: { id: "host-1", name: "web.example.test", value: "web.example.test", kind: "fqdn", ports: "443", description: "", owner_id: null, tags: [], si_ids: ["si-1"], zones: [{ id: "zone-1", name: "Public DMZ" }] }, scan: showServiceObservations ? { run_id: "run-1", status: "completed", finished_at: "2026-01-01T12:00:00Z", endpoints: [], severity: {}, compliant: 0, non_compliant: 0, unevaluated: 0, services: [{ target: "web.example.test", address: "192.0.2.10", port: 8080, transport: "tcp", service: "http", product: "nginx", version: "1.25", confidence: 0.9, status: "observed", source: "Nmap -sV service probe" }], service_scan_finished_at: "2026-01-01T12:00:00Z" } : null, findings: [] };
+    if (path === "/map/hosts/host-1") return { target: { id: "host-1", name: "web.example.test", value: "web.example.test", kind: "fqdn", ports: "443", description: "", owner_id: null, tags: [], si_ids: ["si-1"], zones: [{ id: "zone-1", name: "Public DMZ" }] }, scan: showServiceObservations ? { run_id: "run-1", status: "completed", finished_at: "2026-01-01T12:00:00Z", endpoints: [], severity: {}, compliant: 0, non_compliant: 0, unevaluated: 0, services: [{ target: "web.example.test", address: "192.0.2.10", port: 8080, transport: "tcp", service: "http", product: "nginx", version: "1.25", confidence: 0.9, status: "observed", source: "Nmap -sV service probe" }], service_scan_finished_at: "2026-01-01T12:00:00Z" } : null, findings: [], remote_observations: showRemoteObservations ? [{ target: "web.example.test", engine: "TLS", protocol: "tls", port: 443, probe: "Probe west", zone: "Public DMZ", state: "observed", observed_at: "2026-01-01T12:00:00Z", limitation: "" }] : [] };
     if (path === "/map/search") return [{ kind: "host", id: "host-1", name: "web.example.test", value: "web.example.test" }];
     return [];
   }),
@@ -96,6 +97,7 @@ afterEach(cleanup);
 beforeEach(() => {
   calls.length = 0;
   showServiceObservations = false;
+  showRemoteObservations = false;
   graphState.handlers = {};
   graphState.data = undefined;
   graphState.nodeType = undefined;
@@ -175,6 +177,18 @@ describe("Network Exposure Map", () => {
     expect(screen.getByText("nginx 1.25")).toBeInTheDocument();
     expect(screen.getByText(/Nmap -sV service probe/)).toBeInTheDocument();
     expect(screen.getByText(/Last service observation:/)).toBeInTheDocument();
+  });
+
+  it("shows remote probe observations with probe, zone and timestamp even without a central scan", async () => {
+    showRemoteObservations = true;
+    render(<MemoryRouter><I18nProvider initial="en"><NetworkMap /></I18nProvider></MemoryRouter>);
+    const search = await screen.findByPlaceholderText("Search systems, zones, hosts or IPs");
+    fireEvent.change(search, { target: { value: "web.example.test" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("button", { name: /web.example.test/ }));
+    expect(await screen.findByText("Remote probe observations")).toBeInTheDocument();
+    expect(screen.getByText("Probe west · Public DMZ")).toBeInTheDocument();
+    expect(screen.getByText("No TLS scan result is associated with this target.")).toBeInTheDocument();
   });
 
   it("does not load the full target inventory until an edit form is opened", async () => {

@@ -48,7 +48,7 @@ from orion_app.services.trust_stores import public_snapshot
 router = APIRouter(prefix="/api", tags=["runs"])
 auditor = require_role(Role.AUDITOR)
 user_only = require_role(Role.USER)
-MEDIA = {"html": "text/html", "md": "text/markdown", "csv": "text/csv", "findings_csv": "text/csv", "contextual_risk_csv": "text/csv", "mail_security_csv": "text/csv", "service_csv": "text/csv", "http_fingerprinting_csv": "text/csv", "quic_csv": "text/csv", "ipsec_html": "text/html", "ipsec_md": "text/markdown", "ipsec_csv": "text/csv", "ssh_html": "text/html", "ssh_md": "text/markdown", "ssh_csv": "text/csv", "cbom": "application/json", "metadata": "application/json"}
+MEDIA = {"html": "text/html", "md": "text/markdown", "csv": "text/csv", "findings_csv": "text/csv", "contextual_risk_csv": "text/csv", "mail_security_csv": "text/csv", "service_csv": "text/csv", "http_fingerprinting_csv": "text/csv", "quic_csv": "text/csv", "ipsec_html": "text/html", "ipsec_md": "text/markdown", "ipsec_csv": "text/csv", "ssh_html": "text/html", "ssh_md": "text/markdown", "ssh_csv": "text/csv", "remote_exposure_html": "text/html", "remote_exposure_md": "text/markdown", "remote_exposure_csv": "text/csv", "cbom": "application/json", "metadata": "application/json"}
 
 
 def run_plan(snapshot: dict | None) -> dict | None:
@@ -246,7 +246,7 @@ def download_report(run_id: uuid.UUID, fmt: str, request: Request, inline: bool 
     audit.record(db, "report.download", actor=user, resource_type="scan_run", resource_id=r.id, detail={"format": fmt})
     db.commit()
     headers = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'"}
-    if fmt in {"html", "ssh_html", "ipsec_html"}:
+    if fmt in {"html", "ssh_html", "ipsec_html", "remote_exposure_html"}:
         # The report's own script renders it. Sandboxed to an opaque origin (no allow-same-origin): it cannot touch the app's cookies or API.
         headers = headers | {"Content-Security-Policy": "sandbox allow-scripts allow-modals allow-downloads; default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"}
         body = inline_report_assets(path.read_text(encoding="utf-8"), path.parent)

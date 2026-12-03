@@ -14,14 +14,19 @@ from orion_app.models import (
     NetworkZone,
     NetworkZoneTarget,
     RemoteProbe,
+    RemoteProbeEvent,
+    RemoteProbeTask,
     ScanDefinition,
     ScanProfile,
+    ScanRun,
     Target,
 )
 from orion_app.services.planner import PlanError, validate_remote_probe_selection
 from orion_app.services.remote_probe_runs import (
     _host_discovery_observations,
     _ports,
+    _remote_exposure_report_rows,
+    remote_exposure_rows_for_targets,
     _task_payload,
 )
 from orion_app.workers import worker
@@ -100,6 +105,152 @@ def test_remote_host_observations_are_bound_to_task_targets_and_zone_scope() -> 
     assert rows[0]["address"] == "192.0.2.10"
     assert rows[0]["probe_id"] == str(probe_id)
     assert rows[0]["zone_name"] == "Lab"
+
+
+def test_remote_report_rows_keep_zone_context_and_reject_out_of_scope_evidence() -> None:
+    run_id, task_id, probe_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    task = SimpleNamespace(
+        id=task_id,
+        probe_id=probe_id,
+        run_id=run_id,
+        kind="tls",
+        status="completed",
+        error="",
+        request_payload={"targets": ["inside.example"], "ports": [443]},
+    )
+    event = SimpleNamespace(
+        received_at=None,
+        cursor=1,
+        payload={"result": {"observations": [
+            {"target": "inside.example", "port": 443, "status": "observed"},
+            {"target": "outside.example", "port": 443, "status": "observed"},
+            {"target": "inside.example", "port": 22, "status": "observed"},
+        ]}},
+    )
+
+    class Scalars:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def all(self):
+            return self.rows
+
+    class Result:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def scalars(self):
+            return Scalars(self.rows)
+
+    class Session:
+        def execute(self, statement):
+            entity = statement.column_descriptions[0]["entity"]
+            return Result([task] if entity is RemoteProbeTask else [event])
+
+        def get(self, model, _identifier):
+            if model is RemoteProbe:
+                return SimpleNamespace(name="Probe west", network_zone_id=uuid.uuid4())
+            return SimpleNamespace(name="West")
+
+    rows = _remote_exposure_report_rows(Session(), run_id)
+
+    assert len(rows) == 1
+    assert rows[0]["target"] == "inside.example"
+    assert rows[0]["state"] == "observed"
+    assert rows[0]["probe"] == "Probe west"
+    assert rows[0]["zone"] == "West"
+
+
+def test_remote_report_rows_reject_observation_without_requested_port() -> None:
+    run_id, task_id, probe_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    task = SimpleNamespace(id=task_id, probe_id=probe_id, run_id=run_id, kind="tls", status="completed",
+                           error="", request_payload={"targets": ["inside.example"], "ports": [443]})
+    event = SimpleNamespace(received_at=None, cursor=1,
+                            payload={"result": {"observations": [
+                                {"target": "inside.example", "port": None, "status": "observed"}]}})
+
+    class Scalars:
+        def __init__(self, rows): self.rows = rows
+        def all(self): return self.rows
+
+    class Result:
+        def __init__(self, rows): self.rows = rows
+        def scalars(self): return Scalars(self.rows)
+
+    class Session:
+        def execute(self, statement):
+            entity = statement.column_descriptions[0]["entity"]
+            return Result([task] if entity is RemoteProbeTask else [event])
+        def get(self, model, _identifier):
+            return SimpleNamespace(name="Probe", network_zone_id=uuid.uuid4()) if model is RemoteProbe else SimpleNamespace(name="Zone")
+
+    [row] = _remote_exposure_report_rows(Session(), run_id)
+    assert row["port"] == 443
+    assert row["state"] == "unknown"
+
+
+def test_remote_report_rows_mark_silent_completed_tasks_unknown() -> None:
+    run_id, task_id, probe_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    task = SimpleNamespace(id=task_id, probe_id=probe_id, kind="ssh", status="completed", error="",
+                           request_payload={"targets": ["host.example"], "ports": [22]})
+
+    class Scalars:
+        def all(self):
+            return [task] if self.entity is RemoteProbeTask else []
+
+    class Result:
+        def __init__(self, entity):
+            self.entity = entity
+
+        def scalars(self):
+            result = Scalars()
+            result.entity = self.entity
+            return result
+
+    class Session:
+        def execute(self, statement):
+            return Result(statement.column_descriptions[0]["entity"])
+
+        def get(self, model, _identifier):
+            return SimpleNamespace(name="Probe", network_zone_id=uuid.uuid4()) if model is RemoteProbe else SimpleNamespace(name="Zone")
+
+    [row] = _remote_exposure_report_rows(Session(), run_id)
+
+    assert row["state"] == "unknown"
+    assert "absence is not inferred" in row["limitation"]
+
+
+def test_network_map_remote_observations_keep_probe_zone_and_requested_target() -> None:
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        zone = NetworkZone(name="DMZ", cidr="192.0.2.0/24")
+        db.add(zone)
+        db.flush()
+        probe = RemoteProbe(name="Probe west", address="192.0.2.40", network_zone_id=zone.id,
+                            certificate_sha256="a" * 64, certificate_pem="fixture")
+        run = ScanRun(name="map fixture", status="completed", fingerprint="map-fixture",
+                      config_snapshot={})
+        db.add_all([probe, run])
+        db.flush()
+        task = RemoteProbeTask(probe_id=probe.id, run_id=run.id, kind="tls", status="completed",
+                               request_payload={"targets": ["inside.example"], "ports": [443]})
+        db.add(task)
+        db.flush()
+        db.add(RemoteProbeEvent(probe_id=probe.id, event_id=str(uuid.uuid4()), cursor=1, task_id=task.id,
+                                payload={"result": {"observations": [
+                                    {"target": "inside.example", "port": 443, "status": "observed"},
+                                    {"target": "outside.example", "port": 443, "status": "observed"},
+                                ]}}))
+        db.commit()
+
+        rows = remote_exposure_rows_for_targets(db, {"inside.example"})
+
+    assert len(rows) == 1
+    assert rows[0]["target"] == "inside.example"
+    assert rows[0]["probe"] == "Probe west"
+    assert rows[0]["zone"] == "DMZ"
+    assert rows[0]["state"] == "observed"
 
 
 def test_worker_routes_remote_runs_away_from_the_local_scanner(monkeypatch) -> None:
