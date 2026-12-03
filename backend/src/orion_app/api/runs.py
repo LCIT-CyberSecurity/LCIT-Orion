@@ -43,6 +43,7 @@ from orion_app.services.planner import (
     build_snapshot,
     validate_remote_probe_selection,
 )
+from orion_app.services.run_coverage import summarize_run_coverage
 from orion_app.services.schedule_calc import ScheduleError, next_after, validate
 from orion_app.services.trust_stores import public_snapshot
 
@@ -195,6 +196,31 @@ def get_run(run_id: uuid.UUID, db: DbSession = Depends(get_db), user: User = Dep
     out["udp_observations"] = r.udp_observations or []
     out["quic_observations"] = r.quic_observations or []
     out["host_discovery_observations"] = r.host_discovery_observations or []
+    snapshot = r.config_snapshot or {}
+    os_observations = []
+    os_config = snapshot.get("os_identification") or {}
+    if os_config.get("enabled"):
+        from orion_app.services.os_identification import identify
+        planned_targets = sorted({str(target) for scan_pass in snapshot.get("passes", [])
+                                  for target in scan_pass.get("targets", []) if target})
+        os_observations = identify(r.service_observations or [], planned_targets, os_config,
+                                   enabled=True, existing_observations=[])
+    out["coverage_summary"] = summarize_run_coverage(
+        snapshot=snapshot, run_status=r.status, queued_at=r.queued_at, started_at=r.started_at,
+        finished_at=r.finished_at, skipped_hosts=r.skipped_hosts,
+        observations={
+            "tls": endpoints,
+            "ipsec": out["ipsec_observations"],
+            "ssh": out["ssh_observations"],
+            "dns_mail": r.mail_security_results or [],
+            "service_identification": r.service_observations or [],
+            "http_fingerprinting": r.http_observations or [],
+            "udp_discovery": r.udp_observations or [],
+            "os_identification": os_observations,
+            "host_discovery": r.host_discovery_observations or [],
+            "quic": r.quic_observations or [],
+        },
+    )
     remote_tasks = db.execute(select(RemoteProbeTask).where(RemoteProbeTask.run_id == r.id)
                               .order_by(RemoteProbeTask.created_at, RemoteProbeTask.id)).scalars().all()
     remote_observations = []

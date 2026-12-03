@@ -2,7 +2,7 @@ import { ArrowLeft, Download, GitCompare, Search, Trash2, X, XCircle } from "luc
 import { useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, downloadUrl } from "../api/client";
-import type { Comparison, Endpoint, Finding, FindingBrief, RemoteProbeRunTask, RunDetail as Detail, ServiceObservation, HttpObservation, UdpObservation, OsIdentificationObservation, QuicObservation, HostDiscoveryObservation } from "../api/types";
+import type { Comparison, Endpoint, Finding, FindingBrief, RemoteProbeRunTask, RunDetail as Detail, ServiceObservation, HttpObservation, UdpObservation, OsIdentificationObservation, QuicObservation, HostDiscoveryObservation, RunCoverageControl } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { ConfirmButton, Empty, ErrorNote, Loading, Metric, Note, PageHeader, SeverityBadge, StatusBadge, TagList, useLoad } from "../components/common";
 import { Badge } from "../components/ui/badge";
@@ -160,9 +160,18 @@ export default function RunDetail() {
   const legacyControls = run.control_type === "multi"
     ? ["ipsec", "ssh", ...(run.endpoints.length || run.reports.some((report) => report.format === "html") ? ["tls"] : [])]
     : [run.control_type ?? "tls"];
-  const enabledControls = new Set(Array.isArray(snapshotControls) ? snapshotControls.filter((value): value is string => typeof value === "string") : legacyControls);
+  const coverage = run.coverage_summary;
+  const coverageControls = new Set(coverage?.planned_controls ?? []);
+  const enabledControls = new Set([...(Array.isArray(snapshotControls) ? snapshotControls.filter((value): value is string => typeof value === "string") : legacyControls), ...coverageControls]);
+  const coveragePlanned = (control: RunCoverageControl) => coverageControls.has(control);
   const mailConfig = snapshot.mail_security as { enabled?: boolean } | undefined;
-  const mailEnabled = Boolean(run.mail_security || mailConfig?.enabled);
+  const mailEnabled = Boolean(run.mail_security || mailConfig?.enabled || coveragePlanned("dns_mail"));
+  const coverageAnchors: Record<string, string> = {
+    tls: "run-tls", ipsec: "run-ipsec", ssh: "run-ssh", dns_mail: "run-mail",
+    service_identification: "run-services", http_fingerprinting: "run-http-observations",
+    udp_discovery: "run-udp-discovery", os_identification: "run-os-identification",
+    host_discovery: "run-host-discovery", quic: "run-quic",
+  };
   return (
     <>
       <PageHeader title={run.name} subtitle={`${formatDate(run.queued_at, locale)} · ${formatDuration(run.duration_seconds)}`} actions={
@@ -219,10 +228,29 @@ export default function RunDetail() {
         {enabledControls.has("ssh") && <Button asChild variant="outline" size="sm"><a href="#run-ssh">SSH</a></Button>}
         {enabledControls.has("ipsec") && <Button asChild variant="outline" size="sm"><a href="#run-ipsec">IPsec / IKE</a></Button>}
         {mailEnabled && <Button asChild variant="outline" size="sm"><a href="#run-mail">{t("run.mailControl" as never)}</a></Button>}
-        {Boolean((snapshot.service_identification as { enabled?: boolean } | undefined)?.enabled) && <Button asChild variant="outline" size="sm"><a href="#run-services">{t("run.serviceControl" as never)}</a></Button>}
-        {Boolean(snapshot.quic) && <Button asChild variant="outline" size="sm"><a href="#run-quic">QUIC</a></Button>}
+        {(Boolean((snapshot.service_identification as { enabled?: boolean } | undefined)?.enabled) || coveragePlanned("service_identification")) && <Button asChild variant="outline" size="sm"><a href="#run-services">{t("run.serviceControl" as never)}</a></Button>}
+        {(Boolean((snapshot.http_fingerprinting as { enabled?: boolean } | undefined)?.enabled) || coveragePlanned("http_fingerprinting")) && <Button asChild variant="outline" size="sm"><a href="#run-http-observations">{t("httpFingerprinting.title" as never)}</a></Button>}
+        {(Boolean(snapshot.quic) || coveragePlanned("quic")) && <Button asChild variant="outline" size="sm"><a href="#run-quic">QUIC</a></Button>}
         <Button asChild variant="outline" size="sm"><a href="/targets?tab=dns">{t("run.dnsControl" as never)}</a></Button>
       </CardContent></Card>
+      {coverage && <Card id="run-coverage" className="mb-6"><CardHeader><CardTitle>{t("coverage.title" as never)}</CardTitle></CardHeader><CardContent>
+        {coverage.available ? <>
+          <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5" aria-label={t("coverage.title" as never)}>
+            {([["coverage.planned", coverage.totals.planned], ["coverage.observed", coverage.totals.observed], ["coverage.indeterminate", coverage.totals.indeterminate], ["coverage.notObserved", coverage.totals.not_observed], ["coverage.pending", coverage.totals.pending]] as const).map(([label, value]) => <Metric key={label} label={t(label as never)} value={value} />)}
+          </div>
+          <p className="mb-2 text-xs text-muted">{coverage.as_of ? t("coverage.asOf", { date: formatDate(coverage.as_of, locale) }) : "—"}</p>
+          {coverage.disabled_controls.length > 0 && <p className="mb-3 text-xs text-muted">{t("coverage.disabled" as never)}: {coverage.disabled_controls.map((control) => t(`coverage.control.${control}` as never)).join(", ")}</p>}
+          {coverage.items_truncated && <p role="status" className="mb-3 text-xs text-muted">{t("coverage.truncated", { shown: coverage.items.length, total: coverage.totals.planned })}</p>}
+          {coverage.items.length > 0 && <DataTable rows={coverage.items} rowKey={(row) => `${row.target}:${row.control}`} columns={[
+            { key: "target", header: t("coverage.target" as never), values: (row) => [row.target], sort: (row) => row.target, render: (row) => <code className="text-xs">{row.target}</code> },
+            { key: "control", header: t("coverage.control" as never), values: (row) => [row.control], render: (row) => <a className="ref-link" href={`#${coverageAnchors[row.control] ?? "run-coverage"}`}>{t(`coverage.control.${row.control}` as never)}</a> },
+            { key: "state", header: t("coverage.state" as never), values: (row) => [row.state], render: (row) => <Badge tone={row.state === "observed" ? "success" : row.state === "planned" ? "neutral" : "warning"}>{t(`coverage.state.${row.state}` as never)}</Badge> },
+            { key: "count", header: t("coverage.observations" as never), values: (row) => [String(row.observation_count)], render: (row) => row.observation_count },
+            { key: "reason", header: t("coverage.reason" as never), values: (row) => [row.reason], render: (row) => <span className="text-xs">{row.reason || (row.observation_count ? `${row.observation_count} persisted record(s).` : "—")}</span> },
+          ]} />}
+        </> : <p role="status" className="rounded-lg border border-dashed p-4 text-sm">{t("coverage.unavailable" as never)}</p>}
+        <p className="mt-3 text-xs text-muted">{coverage.limitation}</p>
+      </CardContent></Card>}
       {cmp && run.control_type !== "ipsec" && <div className="mb-6"><ComparisonView runId={id} withRun={withRun} /></div>}
       {run.reports.length > 0 && (
         <Card className="mb-6"><CardHeader><CardTitle>{t("nav.reports")}</CardTitle></CardHeader><CardContent className="flex flex-wrap gap-2">
@@ -274,9 +302,9 @@ export default function RunDetail() {
           { key: "algorithms", header: "Observed algorithms", values: (r) => Object.values(r.algorithms).flat(), render: (r) => <span className="text-xs">{Object.entries(r.algorithms).flatMap(([k, v]) => v.map((x) => `${k}: ${x}`)).join(" · ") || "Indeterminate"}</span> },
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("ssh.noObservation" as never)}</p>}
       </Card>}
-      {(Boolean((snapshot.service_identification as { enabled?: boolean } | undefined)?.enabled) || !!run.service_observations?.length) && <Card id="run-services" className="mb-6"><CardHeader><CardTitle>{t("service.results" as never)}</CardTitle></CardHeader>
+      {(Boolean((snapshot.service_identification as { enabled?: boolean } | undefined)?.enabled) || !!run.service_observations?.length || coveragePlanned("service_identification")) && <Card id="run-services" className="mb-6"><CardHeader><CardTitle>{t("service.results" as never)}</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("service.resultsHint" as never)}</p>
-        {!(snapshot.service_identification as { nse?: { enabled?: boolean } } | undefined)?.nse?.enabled && <p className="px-5 pb-3 text-xs text-muted">{t("nse.notExecuted" as never)}</p>}
+        {Boolean(snapshot.service_identification) && !(snapshot.service_identification as { nse?: { enabled?: boolean } }).nse?.enabled && <p className="px-5 pb-3 text-xs text-muted">{t("nse.notExecuted" as never)}</p>}
         {serviceObservations.length ? <DataTable rows={serviceObservations} rowKey={(r: ServiceObservation) => `${r.target}:${r.port ?? "none"}:${r.observation_type ?? "service"}:${r.script_id ?? ""}`} columns={[
           { key: "target", header: "Target", values: (r) => [r.target, ...(r.scope_targets ?? [])], render: (r) => <span>{r.target || "—"}{!!r.scope_targets?.length && r.scope_targets.some((name) => name !== r.target) && <small className="ml-1 block text-muted">{r.scope_targets.filter((name) => name !== r.target).join(", ")}</small>}</span> },
           { key: "port", header: "TCP", values: (r) => [String(r.port ?? "")], render: (r) => r.port ?? "—" },
@@ -288,7 +316,7 @@ export default function RunDetail() {
           { key: "status", header: t("col.status"), values: (r) => [r.status], render: (r) => <Badge tone={r.status === "observed" ? "success" : r.status === "probable" ? "warning" : "neutral"}>{r.status}</Badge> },
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("run.serviceNoResults" as never)}</p>}
       </Card>}
-      {(Boolean((snapshot.http_fingerprinting as { enabled?: boolean } | undefined)?.enabled) || !!run.http_observations?.length) && <Card id="run-http-observations" className="mb-6"><CardHeader><CardTitle>{t("httpFingerprinting.title" as never)}</CardTitle></CardHeader><p className="px-5 pb-3 text-xs text-muted">{t("httpFingerprinting.limits" as never)}</p>
+      {(Boolean((snapshot.http_fingerprinting as { enabled?: boolean } | undefined)?.enabled) || !!run.http_observations?.length || coveragePlanned("http_fingerprinting")) && <Card id="run-http-observations" className="mb-6"><CardHeader><CardTitle>{t("httpFingerprinting.title" as never)}</CardTitle></CardHeader><p className="px-5 pb-3 text-xs text-muted">{t("httpFingerprinting.limits" as never)}</p>
         {httpObservations.length ? <DataTable rows={httpObservations} rowKey={(r: HttpObservation) => `${r.target}:${r.port}:${r.scheme}`} columns={[
           { key: "target", header: "Target", render: (r: HttpObservation) => `${r.target}:${r.port}/${r.scheme}` },
           { key: "status", header: t("col.status"), render: (r: HttpObservation) => `${r.status_code ?? "—"} · ${r.status}` },
@@ -300,7 +328,7 @@ export default function RunDetail() {
           { key: "limitation", header: t("httpFingerprinting.limitations" as never), render: (r: HttpObservation) => r.limitation },
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("httpFingerprinting.noResults" as never)}</p>}
       </Card>}
-      {osObservations.length ? <Card id="run-os-identification" className="mb-6"><CardHeader><CardTitle>{t("osIdentification.results" as never)}</CardTitle></CardHeader><CardContent><p className="mb-3 text-sm text-muted">{t("osIdentification.limitation" as never)}</p><DataTable rows={osObservations} rowKey={(r: OsIdentificationObservation) => `${r.target}:${r.technique ?? "none"}:${r.product ?? r.status}`} columns={[
+      {(osObservations.length || coveragePlanned("os_identification")) ? <Card id="run-os-identification" className="mb-6"><CardHeader><CardTitle>{t("osIdentification.results" as never)}</CardTitle></CardHeader><CardContent><p className="mb-3 text-sm text-muted">{t("osIdentification.limitation" as never)}</p>{osObservations.length ? <DataTable rows={osObservations} rowKey={(r: OsIdentificationObservation) => `${r.target}:${r.technique ?? "none"}:${r.product ?? r.status}`} columns={[
         { key: "target", header: t("service.target" as never), render: (r: OsIdentificationObservation) => r.target },
         { key: "family", header: t("osIdentification.family" as never), render: (r: OsIdentificationObservation) => r.family ?? "—" },
         { key: "product", header: t("osIdentification.product" as never), render: (r: OsIdentificationObservation) => r.product ?? "—" },
@@ -308,8 +336,8 @@ export default function RunDetail() {
         { key: "status", header: t("col.status"), render: (r: OsIdentificationObservation) => r.status },
         { key: "confidence", header: t("osIdentification.confidence" as never), render: (r: OsIdentificationObservation) => `${Math.round(r.confidence * 100)}%` },
         { key: "evidence", header: t("osIdentification.evidence" as never), render: (r: OsIdentificationObservation) => r.evidence || r.technique || "—" },
-      ]} /></CardContent></Card> : null}
-      {(Boolean(snapshot.quic) || !!run.quic_observations?.length) && <Card id="run-quic" className="mb-6"><CardHeader><CardTitle>{t("quic.title" as never)}</CardTitle></CardHeader>
+      ]} /> : <p role="status" className="text-sm text-muted">{t("osIdentification.limitation" as never)}</p>}</CardContent></Card> : null}
+      {(Boolean(snapshot.quic) || !!run.quic_observations?.length || coveragePlanned("quic")) && <Card id="run-quic" className="mb-6"><CardHeader><CardTitle>{t("quic.title" as never)}</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("quic.resultsHint" as never)}</p>
         {quicObservations.length ? <DataTable rows={quicObservations} rowKey={(r: QuicObservation) => `${r.target}:${r.port ?? "none"}`} columns={[
           { key: "target", header: "Target", values: (r) => [r.target], render: (r) => r.target || "—" },
@@ -322,7 +350,7 @@ export default function RunDetail() {
           { key: "observation", header: t("run.tlsCheck"), values: (r) => [r.reason ?? "", r.certificate?.sha256_fingerprint ?? ""], render: (r) => <span className="break-all text-xs">{r.reason ?? r.certificate?.sha256_fingerprint ?? "—"}</span> },
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("run.quicNoResults" as never)}</p>}
       </Card>}
-      {(Boolean((snapshot.udp_discovery as { enabled?: boolean } | undefined)?.enabled) || !!run.udp_observations?.length) && <Card id="run-udp-discovery" className="mb-6"><CardHeader><CardTitle>{t("udpDiscovery.title" as never)}</CardTitle></CardHeader><p className="px-5 pb-3 text-xs text-muted">{t("udpDiscovery.noResults" as never)}</p>
+      {(Boolean((snapshot.udp_discovery as { enabled?: boolean } | undefined)?.enabled) || !!run.udp_observations?.length || coveragePlanned("udp_discovery")) && <Card id="run-udp-discovery" className="mb-6"><CardHeader><CardTitle>{t("udpDiscovery.title" as never)}</CardTitle></CardHeader><p className="px-5 pb-3 text-xs text-muted">{t("udpDiscovery.noResults" as never)}</p>
         {udpObservations.length ? <DataTable rows={udpObservations} rowKey={(r: UdpObservation) => `${r.target}:${r.port ?? "none"}`} columns={[
           { key: "target", header: "Target", render: (r: UdpObservation) => r.target || "—" },
           { key: "port", header: "UDP", render: (r: UdpObservation) => r.port ?? "—" },
@@ -335,7 +363,7 @@ export default function RunDetail() {
           { key: "limitation", header: t("udpDiscovery.limitation" as never), render: (r: UdpObservation) => r.limitation },
         ]} /> : null}
       </Card>}
-      {(Boolean((snapshot.host_discovery as { enabled?: boolean } | undefined)?.enabled) || !!run.host_discovery_observations?.length) && <Card id="run-host-discovery" className="mb-6"><CardHeader><CardTitle>{t("hostDiscovery.title" as never)}</CardTitle></CardHeader>
+      {(Boolean((snapshot.host_discovery as { enabled?: boolean } | undefined)?.enabled) || !!run.host_discovery_observations?.length || coveragePlanned("host_discovery")) && <Card id="run-host-discovery" className="mb-6"><CardHeader><CardTitle>{t("hostDiscovery.title" as never)}</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("hostDiscovery.hint" as never)}</p>
         {hostDiscoveryObservations.length ? <DataTable rows={hostDiscoveryObservations} rowKey={(r: HostDiscoveryObservation) => `${r.probe_id ?? "central"}:${r.target}:${r.address ?? "unknown"}:${r.protocol}`} columns={[
           { key: "target", header: "Target", values: (r) => [r.target, r.address ?? ""], render: (r) => <span>{r.target}{r.address && r.address !== r.target && <small className="ml-1 block text-muted">{r.address}</small>}</span> },

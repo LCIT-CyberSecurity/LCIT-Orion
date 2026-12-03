@@ -38,6 +38,12 @@ def test_no_tls_service_is_not_an_error_nor_compliant(user, catalog):
     assert final["status"] == "completed", final
     assert final["endpoints"] == []
     assert final["summary"]["total_endpoints"] == 0
+    assert "config_snapshot" not in final  # USER receives the approved summary projection, not the operator-only snapshot
+    coverage = final["coverage_summary"]
+    assert coverage["totals"]["planned"] == 1
+    assert coverage["totals"]["not_observed"] == 1
+    assert coverage["items"][0]["state"] == "not_observed"
+    assert "absence is not inferred" in coverage["items"][0]["reason"]
 
 
 def test_mail_security_is_optional_per_scan_and_validated(user, operator, catalog):
