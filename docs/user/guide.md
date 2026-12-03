@@ -36,7 +36,9 @@ Everyone signed in can read shared results; only an object's owner (or an operat
 5. **Scans → History**: search run names and recorded endpoints, then combine status, date, definition, tag,
    information system and ownership filters. Results are filtered and paginated by the server; the URL can be
    bookmarked or shared. Endpoint matches refer only to persisted observations, so no match does not establish
-   that a target is absent. Reports use the same search filters and add a format filter. Open an execution to review endpoints with grade/compliance/TLS versions/certificate,
+   that a target is absent. The run detail includes an observed-coverage table sourced only from that run’s immutable
+   plan and persisted evidence; timeouts, silence, skipped checks and disabled controls are not compliance verdicts.
+   Reports use the same search filters and add a format filter. Open an execution to review endpoints with grade/compliance/TLS versions/certificate,
    findings with evidence and remediation, errors, and *checks not performed* (never shown as compliant).
    Use the search field on the run page to find text across that run's central results; matching rows retain their
    complete evidence. The search stays in the browser and does not add a request or include remote probe results.
