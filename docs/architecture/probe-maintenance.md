@@ -11,6 +11,12 @@
 - Les mises à jour ne sont pas validées sur un hôte Debian 13 vierge. Aucune clé officielle de signature, dépôt de production ni politique de déploiement n'est établie.
 - Le laboratoire Docker systemd n'a pas démarré systemd sous les profils de sécurité conservés; aucune affirmation de recette native n'en découle.
 
+## Direction d'architecture validée
+
+Le propriétaire a validé le 03/12/2026 les principes suivants pour les développements : PKI interne et mTLS, canal de contrôle initié uniquement par Orion central vers les sondes, comptes nominatifs, mises à jour d'agent signées et planifiées, progression par canari, rollback et appairage à usage unique. Le canal mTLS est implémenté dans LST-45.
+
+Cette validation ne fixe pas les paramètres d'exploitation. Restent à approuver avant tout déploiement : propriétaire et mode de garde de la clé de signature, dépôt et hôtes/ports autorisés, cadence et fenêtre des mises à jour, politique de patch Debian, taille/durée du canari et seuils d'arrêt, seuils de santé et durées de conservation. Aucun secret, dépôt, service, règle réseau ou automatisation de mise à jour n'est créé par cette décision.
+
 ## Architecture proposée
 
 ### Chaîne de publication
