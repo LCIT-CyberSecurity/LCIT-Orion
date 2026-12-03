@@ -13,13 +13,15 @@ from sqlalchemy.orm import Session as DbSession
 from orion_app.models import ScanRun, Target
 from orion_app.services.technical_inventory import list_services
 
+SYNTHETIC_ASSETS = 5000
+
 
 def test_large_inventory_page_is_bounded_and_measured(user):
     engine = create_engine(os.environ["ORION_DATABASE_URL"])
     prefix = f"lst76-perf-{uuid.uuid4().hex[:10]}"
     targets = [
         Target(name=f"{prefix}-{index:04d}", value=f"{prefix}-{index:04d}.example.test", kind="fqdn", ports="443")
-        for index in range(1000)
+        for index in range(SYNTHETIC_ASSETS)
     ]
     now = datetime.now(UTC)
     run = ScanRun(
@@ -35,6 +37,7 @@ def test_large_inventory_page_is_bounded_and_measured(user):
             for target in targets
         ],
     )
+    run_id = None
     query_count = 0
 
     def count_query(*_args, **_kwargs):
@@ -46,6 +49,7 @@ def test_large_inventory_page_is_bounded_and_measured(user):
             db.add_all(targets)
             db.add(run)
             db.commit()
+            run_id = run.id
 
             event.listen(engine, "before_cursor_execute", count_query)
             tracemalloc.start()
@@ -64,21 +68,24 @@ def test_large_inventory_page_is_bounded_and_measured(user):
         api_seconds = time.perf_counter() - api_started
 
         print(
-            "LST-76 benchmark: assets=1000 observations=1000 page=50 "
+            f"LST-76 benchmark: assets={SYNTHETIC_ASSETS} observations={SYNTHETIC_ASSETS} page=50 "
             f"service_seconds={service_seconds:.4f} api_seconds={api_seconds:.4f} "
             f"queries={query_count} peak_mib={peak_bytes / (1024 * 1024):.2f}"
         )
         assert page["pagination"]["total"] == 1000
+        assert page["pagination"]["catalog_truncated"] is True
         assert len(page["items"]) == 50
         assert query_count < 50
         assert peak_bytes < 256 * 1024 * 1024
         assert response.status_code == 200, response.text
         assert response.json()["pagination"]["total"] == 1000
+        assert response.json()["pagination"]["catalog_truncated"] is True
         assert len(response.json()["items"]) == 50
         assert service_seconds < 15 and api_seconds < 15
     finally:
         with DbSession(engine) as db:
-            db.execute(delete(ScanRun).where(ScanRun.id == run.id))
+            if run_id:
+                db.execute(delete(ScanRun).where(ScanRun.id == run_id))
             db.execute(delete(Target).where(Target.value.like(f"{prefix}-%")))
             db.commit()
         engine.dispose()
