@@ -75,8 +75,8 @@ def test_large_inventory_page_is_bounded_and_measured(user):
         assert page["pagination"]["total"] == 1000
         assert page["pagination"]["catalog_truncated"] is True
         assert len(page["items"]) == 50
-        assert query_count < 50
-        assert peak_bytes < 256 * 1024 * 1024
+        assert query_count <= 20
+        assert peak_bytes < 64 * 1024 * 1024
         assert response.status_code == 200, response.text
         assert response.json()["pagination"]["total"] == 1000
         assert response.json()["pagination"]["catalog_truncated"] is True
