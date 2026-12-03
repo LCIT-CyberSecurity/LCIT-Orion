@@ -43,26 +43,26 @@ def test_lookalike_notifications_are_opt_in_and_deduplicated(admin) -> None:
     monitor_id = None
     admin.patch("/api/auth/preferences", json={"notify_events": ["dns_lookalike"]})
     domain = f"lst26-{uuid.uuid4().hex[:8]}.example.com"
-    response = admin.post(
-        "/api/dns-lookalike-monitors",
-        json={
-            "domain": domain,
-            "authorized": True,
-            "enabled": True,
-            "notifications_enabled": True,
-            "max_candidates": 1,
-            "ct_enabled": False,
-            "rdap_enabled": False,
-        },
-    )
-    assert response.status_code == 201, response.text
-    monitor_id = response.json()["id"]
-    candidate = generate_candidates(domain, max_candidates=1)[0]["domain"]
-    lookup = FixedLookup(candidate)
-
-    settings = get_settings()
-    factory = make_session_factory(make_engine(settings.database_url, settings.database_password_file))
     try:
+        response = admin.post(
+            "/api/dns-lookalike-monitors",
+            json={
+                "domain": domain,
+                "authorized": True,
+                "enabled": True,
+                "notifications_enabled": True,
+                "max_candidates": 1,
+                "ct_enabled": False,
+                "rdap_enabled": False,
+            },
+        )
+        assert response.status_code == 201, response.text
+        monitor_id = response.json()["id"]
+        candidate = generate_candidates(domain, max_candidates=1)[0]["domain"]
+        lookup = FixedLookup(candidate)
+
+        settings = get_settings()
+        factory = make_session_factory(make_engine(settings.database_url, settings.database_password_file))
         with factory() as db:
             monitor = db.get(DnsLookalikeMonitor, uuid.UUID(monitor_id))
             assert monitor is not None
