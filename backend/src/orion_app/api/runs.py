@@ -113,6 +113,27 @@ def run_out(r: ScanRun, detail: bool = False) -> dict:
     return data
 
 
+def _bounded_crypto_detail(value: object, depth: int = 0) -> object:
+    """Keep observed algorithm metadata display-safe, small, and free of secret-like fields."""
+    if depth > 3:
+        return None
+    if isinstance(value, str):
+        return value[:160]
+    if value is None or isinstance(value, bool | int | float):
+        return value
+    if isinstance(value, list):
+        return [_bounded_crypto_detail(item, depth + 1) for item in value[:30]]
+    if isinstance(value, dict):
+        output = {}
+        for key, item in list(value.items())[:30]:
+            safe_key = str(key)[:80]
+            if any(part in safe_key.casefold() for part in ("private", "secret", "password", "token", "pem", "key_data")):
+                continue
+            output[safe_key] = _bounded_crypto_detail(item, depth + 1)
+        return output
+    return None
+
+
 def compare_discovery_results(previous: dict, current: dict) -> dict:
     """Compare observed DNS names only; absence is reported only when both result sets are complete."""
     before = {o.get("fqdn"): set(o.get("ips", [])) for o in previous.get("observations", []) if o.get("fqdn")}
@@ -175,12 +196,24 @@ def crypto_posture(
         "tls": (RunEndpoint, lambda row: {"target": row.hostname or row.ip_address or row.endpoint_id,
             "port": row.port, "status": "observed" if row.grade or row.compliance_status else "indeterminate",
             "grade": row.grade or None, "crypto_grade": (row.contextual_risk or {}).get("crypto_grade"),
-            "compliance_status": row.compliance_status or None}),
+            "compliance_status": row.compliance_status or None,
+            "configuration": _bounded_crypto_detail({
+                "supported_tls_versions": row.supported_tls_versions or [], "cipher_suites": row.cipher_suites or [],
+                "certificate_key": {key: (row.certificate or {}).get(key) for key in (
+                    "public_key_algorithm", "key_algorithm", "key_size", "public_key_size", "signature_algorithm",
+                    "self_signed", "trust_classification", "chain_validation_status") if (row.certificate or {}).get(key) is not None},
+            }),
+            "configuration_state": "observed" if row.supported_tls_versions or row.cipher_suites or row.certificate else "no_configuration_recorded"}),
         "ssh": (RunSshObservation, lambda row: {"target": row.target, "port": row.port,
-            "status": row.status, "verdict": row.verdict}),
+            "status": row.status, "verdict": row.verdict,
+            "configuration": _bounded_crypto_detail({"advertised_algorithms": row.algorithms or {},
+                "host_key_algorithms": row.host_keys or [], "fingerprints": row.fingerprints or {}}),
+            "configuration_state": "observed" if row.algorithms or row.host_keys or row.fingerprints else "no_configuration_recorded"}),
         "ipsec": (RunIpsecObservation, lambda row: {"target": row.target, "port": row.port,
             "status": row.status, "verdict": row.verdict, "ike_version": row.ike_version,
-            "proposal": row.proposal or {}}),
+            "exchange": row.exchange,
+            "configuration": _bounded_crypto_detail({"ike_version": row.ike_version, "exchange": row.exchange, "proposal": row.proposal or {}}),
+            "configuration_state": "observed" if row.ike_version or row.exchange or row.proposal else "no_configuration_recorded"}),
     }
     def result_condition(name: str, model: type[RunEndpoint] | type[RunSshObservation] | type[RunIpsecObservation]) -> ColumnElement[bool] | None:
         if not result:
