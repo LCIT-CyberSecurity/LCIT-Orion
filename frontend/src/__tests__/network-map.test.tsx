@@ -75,11 +75,11 @@ vi.mock("../api/client", async (original) => ({
         scope: { si: { id: "si-1", name: "Production", description: "" } }, mode: "network",
         nodes: [
           { id: "zone:zone-1", kind: "zone", name: "Public DMZ", zone_id: "zone-1", zone_type: "dmz" },
-          { id: "device:device-1", kind: "device", name: "Edge firewall", device_type: "firewall", zone_id: "zone-1" },
-          { id: "device:device-2", kind: "device", name: "Core router", device_type: "router", zone_id: "zone-1" },
-          { id: "device:child-device", kind: "device", name: "Application gateway", device_type: "gateway", zone_id: "zone-child" },
+          { id: "device:device-1", kind: "device", name: "Edge firewall", device_type: "firewall", zone_id: "zone-1", provenance: "DECLARED", source: "Operator", confidence: null, observed_at: null },
+          { id: "device:device-2", kind: "device", name: "Core router", device_type: "router", zone_id: "zone-1", provenance: "DECLARED", source: "Operator", confidence: null, observed_at: null },
+          { id: "device:child-device", kind: "device", name: "Application gateway", device_type: "gateway", zone_id: "zone-child", provenance: "OBSERVED", source: "LLDP", confidence: 0.9, observed_at: "2026-12-03T10:00:00Z" },
         ],
-        links: [{ id: "link-1", source_device_id: "device-1", target_device_id: "device-2", provenance: "DECLARED" }], truncated: false,
+        links: [{ id: "link-1", source_device_id: "device-1", target_device_id: "device-2", provenance: "DECLARED", source: "Operator", observed_at: null, confidence: null, link_type: "network", description: "Declared path" }], truncated: false,
       };
       if (options.params?.si_id) return { scope: { si: { id: "si-1", name: "Production", description: "" } }, mode: "si", nodes: [{ id: "zone:zone-1", kind: "zone", name: "Public DMZ", zone_id: "zone-1", zone_type: "dmz" }], links: [], truncated: false };
       return { scope: {}, mode: "si", nodes: [{ id: "si:si-1", kind: "si", name: "Production", si_id: "si-1", exposure: { targets: 1, scanned_targets: 0, unscanned_targets: 1, severity: {} } }], links: [], truncated: false };
@@ -209,6 +209,33 @@ describe("Network Exposure Map", () => {
     await waitFor(() => expect(graphState.data?.nodes[0]?.id).toBe("zone:zone-1"));
     fireEvent.click(screen.getByRole("button", { name: "Network architecture" }));
     await waitFor(() => expect(graphState.data?.edges).toEqual([{ id: "link:link-1", source: "device:device-1", target: "device:device-2", type: "line", data: { provenance: "DECLARED" }, style: expect.any(Object) }]));
+  });
+
+  it("filters nodes and returned links consistently and exports the filtered graph locally", async () => {
+    const createObjectURL = vi.fn(() => "blob:map-export");
+    const revokeObjectURL = vi.fn();
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
+    render(<I18nProvider initial="en"><NetworkMap /></I18nProvider>);
+    await screen.findByText("Network exposure map");
+    fireEvent.change(screen.getByLabelText("Information systems"), { target: { value: "si-1" } });
+    await waitFor(() => expect(graphState.data?.nodes.some((node) => node.id === "zone:zone-1")).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Network architecture" }));
+    await waitFor(() => expect(graphState.data?.edges).toHaveLength(1));
+
+    fireEvent.change(screen.getByLabelText("Object type"), { target: { value: "device" } });
+    fireEvent.change(screen.getByLabelText("Provenance"), { target: { value: "DECLARED" } });
+    await waitFor(() => expect(graphState.data?.nodes.map((node) => node.id).sort()).toEqual(["device:device-1", "device:device-2"]));
+    expect(graphState.data?.edges.map((edge) => `${edge.source}->${edge.target}`)).toEqual(["device:device-1->device:device-2"]);
+
+    const callsBeforeExport = calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "CSV" }));
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    expect(anchorClick).toHaveBeenCalledOnce();
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledOnce());
+    expect(calls).toHaveLength(callsBeforeExport);
+    anchorClick.mockRestore();
+    vi.unstubAllGlobals();
   });
 
   it("reveals nested-zone equipment only after entering its parent zone", async () => {
