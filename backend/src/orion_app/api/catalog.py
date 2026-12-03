@@ -1,12 +1,15 @@
 """Targets, target groups, SI / sub-SI and tags."""
 from __future__ import annotations
 
+import csv
+import json
 import uuid
 from datetime import UTC, datetime
+from io import StringIO
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -430,10 +433,67 @@ def add_classification(db: DbSession, target_id: uuid.UUID, tags: list[str], si_
     set_classification(db, "target", target_id, sorted({*current["tags"], *tags}), [*map(uuid.UUID, current["si"]), *si_ids])
 
 
-@router.get("/targets-export", response_class=PlainTextResponse)
-def export_targets(db: DbSession = Depends(get_db), _: User = Depends(reader)) -> str:
-    rows = db.execute(select(Target).order_by(Target.value)).scalars()
-    return "".join(f"{t.value};{t.ports};{t.description.replace(chr(10), ' ')}\n" for t in rows)
+def _target_export_rows(db: DbSession, targets: list[Target]) -> list[dict]:
+    ids = [target.id for target in targets]
+    classifications = classification_of(db, "target", ids)
+    observations = {item.target_id: item for item in db.execute(
+        select(TargetDnsObservation).where(TargetDnsObservation.target_id.in_(ids))
+    ).scalars()} if ids else {}
+    rows = []
+    for target in targets:
+        classification = classifications[target.id]
+        rows.append({
+            "id": str(target.id), "name": target.name, "value": target.value, "kind": target.kind,
+            "ports": target.ports, "description": target.description,
+            "tags": sorted(classification["tags"]), "si_ids": sorted(classification["si"]),
+            "dns": reconcile.provenance_of(observations.get(target.id)),
+        })
+    return rows
+
+
+def _safe_csv_cell(value: str) -> str:
+    """Prefix spreadsheet formula initiators, including those preceded by whitespace/control chars."""
+    if value.lstrip().lstrip("\x00\ufeff")[:1] in ("=", "+", "-", "@"):
+        return "'" + value
+    return value
+
+
+@router.get("/targets-export")
+def export_targets(
+    format: Literal["text", "csv", "json"] = "text",
+    q: str = Query(default="", max_length=200), tag: str | None = Query(default=None, max_length=120),
+    si: uuid.UUID | None = None, mine: bool = False, provenance: Literal["dns"] | None = None,
+    discovery: uuid.UUID | None = None, target_id: uuid.UUID | None = None,
+    db: DbSession = Depends(get_db), user: User = Depends(reader),
+) -> Response:
+    """Export all matches for the catalog filters; text remains the historical default format."""
+    stmt = _filtered_targets(db, q, tag, si, mine, provenance, discovery, user, target_id)
+    targets = db.execute(stmt.order_by(func.lower(Target.value), func.lower(Target.name), Target.id)).scalars().all()
+    if format == "text":
+        return PlainTextResponse(
+            "".join(f"{target.value};{target.ports};{target.description.replace(chr(10), ' ')}\n" for target in targets),
+            headers={"Content-Disposition": 'attachment; filename="targets.txt"'},
+        )
+
+    rows = _target_export_rows(db, targets)
+    if format == "json":
+        return Response(
+            content=json.dumps({"total": len(rows), "items": rows}, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+            media_type="application/json",
+            headers={"Content-Disposition": 'attachment; filename="targets.json"'},
+        )
+
+    output = StringIO(newline="")
+    writer = csv.writer(output, dialect="excel", lineterminator="\r\n")
+    writer.writerow(["id", "name", "value", "kind", "ports", "description", "tags", "si_ids", "dns_provenance_json"])
+    for row in rows:
+        values = [row[key] for key in ("id", "name", "value", "kind", "ports", "description")]
+        values.extend((json.dumps(row["tags"], ensure_ascii=False, separators=(",", ":")),
+                       json.dumps(row["si_ids"], ensure_ascii=False, separators=(",", ":")),
+                       json.dumps(row["dns"], ensure_ascii=False, sort_keys=True, separators=(",", ":"))))
+        writer.writerow([_safe_csv_cell(str(value)) for value in values])
+    return Response(content=output.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="targets.csv"'})
 
 
 # ---------- groups ----------

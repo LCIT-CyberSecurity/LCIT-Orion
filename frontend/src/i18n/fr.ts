@@ -618,6 +618,8 @@ export const fr: Messages = {
   "tags.empty": "Aucun tag. Les tags sont créés lorsque vous les ajoutez à une cible.",
   "target.edit": "Modifier la cible",
   "target.export": "Exporter",
+  "target.exportFormat": "Format d’export",
+  "target.exportFormat.text": "Texte",
   "target.import": "Importer",
   "target.imported": "{created} créées, {existing} existaient déjà.",
   "target.importHint": "Une cible par ligne : valeur;ports;description",

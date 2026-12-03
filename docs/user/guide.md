@@ -19,7 +19,10 @@ Everyone signed in can read shared results; only an object's owner (or an operat
    number of definitions and groups. SI, sub-SI and tags only help you organise and filter.
    The target catalog searches after a short pause, applies its filters on the server, and shows a stable page at a time.
    The result count reflects all matching targets; clearing filters restores the full catalog. Filtering is read-only and
-   never starts a scan or edits a target.
+   never starts a scan or edits a target. Export preserves the historical text format by default; CSV and JSON are also
+   available. Export uses the active filters across all pages. CSV is UTF-8/RFC 4180 and prefixes spreadsheet formula
+   cells with an apostrophe; JSON represents missing DNS provenance as `null`. Export files can contain internal target
+   names, descriptions and DNS metadata, so store and share them according to your data-handling rules.
 2. **Scans → Scans → New scan**: pick targets/groups, a *technical profile* (how to scan), one or more
    *policies* (what is acceptable; the latest published version is used), a report template, tags and SI. Optional
    mail-security checks are disabled by default; details and limits are described in [Mail security checks](mail-security.md).

@@ -48,6 +48,8 @@ describe("Targets: server-side pagination", () => {
     await waitFor(() => expect(calls.at(-1)?.params?.q).toBe("host-200"), { timeout: 1500 });
     await screen.findByText("host-200.example.org");
     expect(screen.getByText("1 targets")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("combobox", { name: "Export format" }), { target: { value: "csv" } });
+    expect(screen.getByRole("link", { name: "Export" })).toHaveAttribute("href", "/api/targets-export?format=csv&q=host-200");
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(calls.at(-1)?.params?.q).toBe(""));
     await screen.findByText("205 targets");
