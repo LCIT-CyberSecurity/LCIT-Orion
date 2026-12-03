@@ -40,6 +40,18 @@ def test_run_search_pages_more_than_500_and_combines_filters(user, user2, audito
                            ip_address="198.51.100.8", port="443"))
         db.commit()
     try:
+        filters = [
+            ("name", {"q": f"history-{token}"}),
+            ("status", {"status": "completed"}),
+            ("date", {"date_from": base.date().isoformat(), "date_to": base.date().isoformat()}),
+            ("definition", {"definition_id": definition["id"]}),
+            ("tag", {"tag": f"history-{token}"}),
+            ("SI", {"si": si["id"]}),
+            ("mine", {"mine": "true"}),
+        ]
+        for filter_name, params in filters:
+            response = auditor.get("/api/scan-runs/search", params=params)
+            assert response.status_code == 200 and response.json()["total"] == 505, (filter_name, response.text)
         found: list[dict] = []
         for offset in range(0, 505, 100):
             response = auditor.get("/api/scan-runs/search", params={"q": f"history-{token}", "status": "completed",
