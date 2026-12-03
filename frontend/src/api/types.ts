@@ -93,6 +93,10 @@ export interface Posture {
   endpoints: { total: number; compliant: number; non_compliant: number; unevaluated: number; rate: number | null };
   findings: { critical: { unique: number; endpoints: number }; high: { unique: number; endpoints: number }; occurrences: number };
   certificates: { expired: number; expiring: number; items: { subject: string; valid_until: string | null; remaining_days: number; endpoints: number; run_id: string }[] };
+  pki_coverage: { basis_run_count: number; partial_basis_run_count: number; endpoint_total: number; certificate_observed: number; certificate_not_observed: number;
+    trust: { public_trusted: number; private_trusted: number; untrusted: number; not_tested: number; error: number; unclassified: number };
+    freshness_window_days: number; stale_basis_run_count: number; latest_observed_at: string | null; oldest_observed_at: string | null;
+    examples: { endpoint_id: string; run_id: string; run_status: string; observed_at: string | null; trust_state: string }[] };
   vigilance: { finding_id: string; title: string; category: string; severity: string | null; endpoints: number; run_id: string | null }[];
 }
 export interface TrendPoint { run_id: string; name: string; finished_at: string; rate: number | null; compliant: number; non_compliant: number; evaluated: number; total: number; comparable: boolean }

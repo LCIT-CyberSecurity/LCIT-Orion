@@ -11,6 +11,7 @@ import { ComplianceTrend } from "../components/dashboard/ComplianceTrend";
 import { SecurityKpis } from "../components/dashboard/SecurityKpis";
 import { Evolution } from "../components/dashboard/Evolution";
 import { Vigilance } from "../components/dashboard/Vigilance";
+import { PkiCoverage } from "../components/dashboard/PkiCoverage";
 import { useI18n } from "../i18n";
 import { formatDate } from "../lib/utils";
 import { useState } from "react";
@@ -42,6 +43,7 @@ export default function Dashboard() {
       <main className="dashboard-layout">
       <section className="dash-section dash-section--overview" aria-label={t("dash.section.posture")}>
         <SecurityKpis posture={posture} />
+        <PkiCoverage data={posture?.pki_coverage} />
         <div className="dash-grid dash-grid--overview">
           <ComplianceBreakdown posture={posture} />
           <ComplianceTrend trend={data?.trend} onDefinition={setTrendDef} />

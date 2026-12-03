@@ -14,7 +14,7 @@ Current picture ("posture"):
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -57,13 +57,53 @@ def _remaining_days(certificate: dict, finished_at: datetime | None) -> int | No
     return int(days) - max(0, elapsed)
 
 
+def _pki_coverage(endpoints: dict[tuple[str, str, str], RunEndpoint], run_by_id: dict[uuid.UUID, ScanRun], basis: list[ScanRun]) -> dict[str, Any]:
+    """Summarize only the TLS endpoint rows in the latest-per-definition dashboard basis."""
+    trust = {key: 0 for key in ("public_trusted", "private_trusted", "untrusted", "not_tested", "error", "unclassified")}
+    observed = 0
+    examples: list[dict[str, Any]] = []
+    times: list[datetime] = []
+    for endpoint in endpoints.values():
+        run = run_by_id[endpoint.run_id]
+        timestamp = run.finished_at or run.started_at or run.queued_at
+        if timestamp:
+            if timestamp.tzinfo is None:
+                timestamp = timestamp.replace(tzinfo=UTC)
+            times.append(timestamp)
+        certificate = endpoint.certificate or {}
+        if not isinstance(certificate, dict) or not certificate:
+            continue
+        observed += 1
+        classification = certificate.get("trust_classification")
+        bucket = {"PUBLIC_TRUSTED": "public_trusted", "PRIVATE_TRUSTED": "private_trusted", "UNTRUSTED": "untrusted",
+                  "NOT_TESTED": "not_tested", "ERROR": "error"}.get(classification, "unclassified")
+        trust[bucket] += 1
+        if bucket in ("untrusted", "not_tested", "error") and len(examples) < 15:
+            examples.append({"endpoint_id": endpoint.endpoint_id, "run_id": str(run.id), "run_status": run.status,
+                             "observed_at": timestamp.isoformat() if timestamp else None, "trust_state": classification or "unclassified"})
+    cutoff = datetime.now(UTC) - timedelta(days=EXPIRY_WINDOW_DAYS)
+    stale = 0
+    for run in basis:
+        run_time = run.finished_at or run.started_at or run.queued_at
+        if run_time:
+            if run_time.tzinfo is None:
+                run_time = run_time.replace(tzinfo=UTC)
+            stale += run_time < cutoff
+    return {"basis_run_count": len(basis), "partial_basis_run_count": sum(run.status == "partial" for run in basis),
+            "endpoint_total": len(endpoints), "certificate_observed": observed,
+            "certificate_not_observed": len(endpoints) - observed, "trust": trust,
+            "freshness_window_days": EXPIRY_WINDOW_DAYS, "stale_basis_run_count": stale,
+            "latest_observed_at": max(times).isoformat() if times else None,
+            "oldest_observed_at": min(times).isoformat() if times else None, "examples": examples}
+
+
 def posture(db: DbSession, finished: list[ScanRun]) -> dict[str, Any]:
     basis = _latest_per_definition(finished)
     if not basis:
         return {"scans": 0, "basis_run_ids": [], "policies": [], "mixed_policies": False, "window_days": EXPIRY_WINDOW_DAYS,
                 "endpoints": {"total": 0, "compliant": 0, "non_compliant": 0, "unevaluated": 0, "rate": None},
                 "findings": {"critical": {"unique": 0, "endpoints": 0}, "high": {"unique": 0, "endpoints": 0}, "occurrences": 0},
-                "certificates": {"expired": 0, "expiring": 0, "items": []}, "vigilance": []}
+                "certificates": {"expired": 0, "expiring": 0, "items": []}, "pki_coverage": _pki_coverage({}, {}, []), "vigilance": []}
     order = {r.id: i for i, r in enumerate(basis)}  # basis is newest first: a lower index wins on duplicates
     run_by_id = {r.id: r for r in basis}
     endpoints: dict[tuple[str, str, str], RunEndpoint] = {}
@@ -137,6 +177,7 @@ def posture(db: DbSession, finished: list[ScanRun]) -> dict[str, Any]:
         "findings": {**severity, "occurrences": sum(len(i["endpoints"]) for i in findings if i["severity"] in ("critical", "high"))},
         "certificates": {"expired": sum(1 for c in watched if c["remaining_days"] < 0), "expiring": sum(1 for c in watched if c["remaining_days"] >= 0),
                          "items": watched[:5]},
+        "pki_coverage": _pki_coverage(endpoints, run_by_id, basis),
         "vigilance": vigilance,
     }
 
