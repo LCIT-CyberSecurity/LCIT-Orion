@@ -28,6 +28,9 @@ Everyone signed in can read shared results; only an object's owner (or an operat
    link to their existing target and scan views; rows without those identifiers remain unlinked. Filters do not start a scan; filtered or
    missing observations do not establish that a service is absent. A partial-source notice is shown when the
    underlying inventory observation cap is reached.
+   Confidence is shown per observation. Expand **Conflicting properties** to compare recorded values with their
+   source, method, time and confidence. Values attached through an ambiguous identity are flagged separately and
+   are not combined into a conflict claim; an unknown confidence stays unknown.
    **Crypto posture** lists protocol-specific TLS, SSH and IPsec observations from existing runs. Each protocol keeps
    its own grade/verdict and status; the page does not calculate a combined score. A protocol disabled in a run is
    marked **not tested**, while an enabled protocol with no stored result is marked **no observation recorded**—neither

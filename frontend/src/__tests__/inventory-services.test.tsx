@@ -15,7 +15,11 @@ vi.mock("../api/client", async (original) => ({
     calls.push(options);
     const offset = Number(options.params?.offset ?? 0);
     return {
-      items: [{ asset_id: "target-1", asset_kind: "target", asset_name: "web.example.org", run_id: offset ? null : "run-1", aliases: ["web.example.org"],
+      items: [{ asset_id: "target-1", asset_kind: "target", asset_name: "web.example.org", aliases: ["web.example.org"],
+        run_id: offset ? null : "run-1", conflicts: offset ? {} : { version: [
+          { value: "1.27", observations: [{ source: "scan A", method: "Nmap", run_id: null, observed_at: "2026-12-03T10:00:00Z", confidence: 0.8 }] },
+          { value: "1.28", observations: [{ source: "scan B", method: "Nmap", run_id: null, observed_at: "2026-12-02T10:00:00Z", confidence: null }] },
+        ] }, conflicts_truncated: false,
         protocol: offset ? "udp" : "tcp", port: offset ? 8443 : 443,
         value: offset ? { service: "unknown" } : { service: "https", product: "nginx", version: "1.27" },
         status: offset ? "filtered" : "observed", source: "scan", origin: "central", probe_ids: [], observed_at: "2026-12-03T10:00:00Z",
@@ -32,6 +36,8 @@ describe("observed service catalog", () => {
     render(<MemoryRouter><I18nProvider initial="en"><InventoryServices /></I18nProvider></MemoryRouter>);
     await screen.findByText(/nginx/);
     expect(screen.getByText(/TCP\/443 · nginx 1\.27/)).toBeInTheDocument();
+    expect(screen.getByText("80%")).toBeInTheDocument();
+    expect(screen.getByText("Conflicting properties (1)")).toBeInTheDocument();
     expect(screen.getByText(/result set is partial/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "CSV" })).toHaveAttribute("href", "/api/inventory/services/export?q=&protocol=&os=&technology=&status=&si_id=&zone_id=&format=csv");
     expect(screen.getByRole("link", { name: "web.example.org" })).toHaveAttribute("href", "/targets?target=target-1");
