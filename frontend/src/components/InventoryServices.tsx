@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import type { InventoryServicesPage } from "../api/types";
+import type { InventoryServicesPage, MapZone, SI } from "../api/types";
 import { formatDate } from "../lib/utils";
 import { useLoad } from "./common";
 import { Badge } from "./ui/badge";
@@ -18,15 +18,23 @@ export function InventoryServices() {
   const [search, setSearch] = useState("");
   const [protocol, setProtocol] = useState("");
   const [port, setPort] = useState("");
+  const [os, setOs] = useState("");
+  const [technology, setTechnology] = useState("");
+  const [status, setStatus] = useState("");
+  const [siId, setSiId] = useState("");
+  const [zoneId, setZoneId] = useState("");
   const [offset, setOffset] = useState(0);
+  const systems = useLoad(() => api<SI[]>("/information-systems"), []);
+  const zones = useLoad(() => api<MapZone[]>("/map/zones"), []);
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(query.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [query]);
-  useEffect(() => { setOffset(0); }, [search, protocol, port]);
+  useEffect(() => { setOffset(0); }, [search, protocol, port, os, technology, status, siId, zoneId]);
   const result = useLoad(() => api<InventoryServicesPage>("/inventory/services", { params: {
-    q: search, protocol, port: port || undefined, limit: String(PAGE), offset: String(offset),
-  } }), [search, protocol, port, offset]);
+    q: search, protocol, port: port || undefined, os, technology, status, si_id: siId, zone_id: zoneId,
+    limit: String(PAGE), offset: String(offset),
+  } }), [search, protocol, port, os, technology, status, siId, zoneId, offset]);
   const data = result.data;
   const pages = Math.max(1, Math.ceil((data?.pagination.total ?? 0) / PAGE));
   return <section aria-label={t("inventory.services.title" as never)}>
@@ -34,6 +42,11 @@ export function InventoryServices() {
       <label className="field"><span className="field-label">{t("inventory.services.search" as never)}</span><Input value={query} maxLength={120} onChange={(event) => setQuery(event.target.value)} /></label>
       <label className="field"><span className="field-label">{t("inventory.services.protocol" as never)}</span><Select value={protocol} onChange={(event) => setProtocol(event.target.value)}><option value="">{t("inventory.services.all" as never)}</option><option value="tcp">TCP</option><option value="udp">UDP</option></Select></label>
       <label className="field"><span className="field-label">{t("inventory.services.port" as never)}</span><Input type="number" min="1" max="65535" value={port} onChange={(event) => setPort(event.target.value)} /></label>
+      <label className="field"><span className="field-label">{t("inventory.search.os" as never)}</span><Input maxLength={80} value={os} onChange={(event) => setOs(event.target.value)} /></label>
+      <label className="field"><span className="field-label">{t("inventory.search.technology" as never)}</span><Input maxLength={80} value={technology} onChange={(event) => setTechnology(event.target.value)} /></label>
+      <label className="field"><span className="field-label">{t("inventory.search.status" as never)}</span><Select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">{t("inventory.services.all" as never)}</option><option value="observed">observed</option><option value="filtered">filtered</option><option value="unknown">unknown</option></Select></label>
+      <label className="field"><span className="field-label">{t("inventory.search.system" as never)}</span><Select value={siId} onChange={(event) => setSiId(event.target.value)}><option value="">{t("inventory.services.all" as never)}</option>{systems.data?.map((system) => <option value={system.id} key={system.id}>{system.name}</option>)}</Select></label>
+      <label className="field"><span className="field-label">{t("inventory.search.zone" as never)}</span><Select value={zoneId} onChange={(event) => setZoneId(event.target.value)}><option value="">{t("inventory.services.all" as never)}</option>{zones.data?.map((zone) => <option value={zone.id} key={zone.id}>{zone.name}</option>)}</Select></label>
       <span className="ml-auto text-sm" aria-live="polite">{t("inventory.services.count", { total: data?.pagination.total ?? 0 })}</span>
     </div>
     {data?.pagination.catalog_truncated && <p className="mb-3 text-sm text-warning" role="status">{t("inventory.services.truncated" as never)}</p>}
