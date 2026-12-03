@@ -695,6 +695,8 @@ class LookalikeMonitorBody(BaseModel):
     timeout_seconds: int = Field(default=3, ge=1, le=10)
     ct_enabled: bool = False
     max_ct: int = Field(default=5, ge=0, le=5)
+    rdap_enabled: bool = False
+    max_rdap: int = Field(default=1, ge=0, le=5)
     notifications_enabled: bool = False
     schedule_kind: Literal["daily", "weekly", "monthly", "cron"] = "daily"
     schedule_params: dict = Field(default_factory=lambda: {"time": "03:00"})
@@ -719,6 +721,7 @@ def _lookalike_options(body: LookalikeMonitorBody, settings: dict) -> tuple[str,
     return domain, {"tlds": tlds, "exclusions": exclusions, "max_candidates": body.max_candidates, "min_score": body.min_score,
                     "concurrency": body.concurrency, "timeout_seconds": body.timeout_seconds,
                     "ct_enabled": body.ct_enabled, "max_ct": body.max_ct,
+                    "rdap_enabled": body.rdap_enabled, "max_rdap": body.max_rdap,
                     "notifications_enabled": body.notifications_enabled,
                     "schedule_kind": body.schedule_kind, "schedule_params": body.schedule_params,
                     "timezone": body.timezone}
@@ -783,7 +786,9 @@ def create_lookalike_monitor(body: LookalikeMonitorBody, db: DbSession = Depends
             db.rollback()
             raise HTTPException(422, str(error)) from None
     audit.record(db, "dns.lookalike.create", actor=user, resource_type="dns_lookalike_monitor", resource_id=monitor.id,
-                 detail={"domain": domain, "enabled": monitor.enabled, "ct_enabled": options["ct_enabled"], "notifications_enabled": options["notifications_enabled"]})
+                 detail={"domain": domain, "enabled": monitor.enabled, "ct_enabled": options["ct_enabled"],
+                          "rdap_enabled": options["rdap_enabled"], "max_rdap": options["max_rdap"],
+                          "notifications_enabled": options["notifications_enabled"]})
     db.commit()
     return _lookalike_out(db, monitor)
 
@@ -813,7 +818,9 @@ def update_lookalike_monitor(monitor_id: uuid.UUID, body: LookalikeMonitorBody, 
         if schedule:
             schedule.active = False
     audit.record(db, "dns.lookalike.update", actor=user, resource_type="dns_lookalike_monitor", resource_id=monitor.id,
-                 detail={"domain": domain, "enabled": monitor.enabled, "ct_enabled": options["ct_enabled"], "notifications_enabled": options["notifications_enabled"]})
+                 detail={"domain": domain, "enabled": monitor.enabled, "ct_enabled": options["ct_enabled"],
+                          "rdap_enabled": options["rdap_enabled"], "max_rdap": options["max_rdap"],
+                          "notifications_enabled": options["notifications_enabled"]})
     db.commit()
     return _lookalike_out(db, monitor)
 
