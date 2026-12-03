@@ -1563,4 +1563,10 @@ export const fr: Messages = {
   "certificates.moreSources": "+{count} observations sources supplémentaires",
   "certificates.truncated": "La fenêtre de sources récentes est plafonnée. Des observations plus anciennes ou supplémentaires peuvent manquer.",
   "certificates.empty": "Aucun certificat ne correspond à cette échéance.",
+  "certificates.pkiPath": "Chemin PKI enregistré",
+  "certificates.showPkiEvidence": "Afficher les preuves PKI",
+  "certificates.leafSubject": "Sujet du certificat feuille",
+  "certificates.anchor": "Ancre de confiance enregistrée",
+  "certificates.chainStatus": "Validation de chaîne",
+  "certificates.chainLimitation": "Les intermédiaires ne s’affichent que s’ils ont été collectés. Les noms sujet/émetteur ne prouvent pas un chemin validé.",
 };

@@ -1563,4 +1563,10 @@ export const de: Messages = {
   "certificates.moreSources": "+{count} weitere Quellbeobachtungen",
   "certificates.truncated": "Das aktuelle Quellenfenster ist begrenzt. Ältere oder weitere Beobachtungen werden möglicherweise nicht aufgeführt.",
   "certificates.empty": "Keine Zertifikate in diesem Ablaufzeitraum.",
+  "certificates.pkiPath": "Erfasster PKI-Pfad",
+  "certificates.showPkiEvidence": "PKI-Nachweise anzeigen",
+  "certificates.leafSubject": "Subject des Endzertifikats",
+  "certificates.anchor": "Erfasster Vertrauensanker",
+  "certificates.chainStatus": "Kettenvalidierung",
+  "certificates.chainLimitation": "Zwischenzertifikate werden nur angezeigt, wenn der Scan sie erfasst hat. Subject-/Issuer-Namen beweisen keinen validierten Pfad.",
 };

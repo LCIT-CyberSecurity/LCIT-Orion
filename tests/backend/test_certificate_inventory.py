@@ -29,6 +29,9 @@ def test_certificate_inventory_deduplicates_by_fingerprint_and_keeps_run_sources
                 RunEndpoint(run_id=run.id, endpoint_id="host-a:443/tcp", hostname="host-a.example", ip_address="192.0.2.10",
                             port="443", certificate={"fingerprint": "AA:11", "subject": "CN=host-a.example", "issuer": "CN=Test CA",
                                                         "valid_until": "2031-01-01T00:00:00+00:00", "trust_classification": "PUBLIC_TRUSTED",
+                                                        "chain_validation_status": "validated", "trust_anchor": "CN=Test Root", "trusted_by": ["private-lab"],
+                                                        "trust_store_results": [{"store_name": "private-lab", "status": "trusted",
+                                                                                 "trust_anchor_subject": "CN=Test Root", "validation_error": "must-not-be-returned"}],
                                                         "pem": "must-not-be-returned"}),
                 RunEndpoint(run_id=run.id, endpoint_id="host-b:443/tcp", hostname="host-b.example", ip_address="192.0.2.11",
                             port="443", certificate={"fingerprint": "aa:11", "subject": "CN=host-a.example", "issuer": "CN=Test CA",
@@ -50,6 +53,8 @@ def test_certificate_inventory_deduplicates_by_fingerprint_and_keeps_run_sources
         assert {observation["run_id"] for observation in item["observations"]} == {str(run_id)}
         assert "pem" not in item and "pem" not in item["observations"][0]
         assert item["fingerprint"] == "AA:11"
+        assert item["chain_validation_status"] == "validated" and item["trust_anchor"] == "CN=Test Root"
+        assert item["trust_store_results"] == [{"store_name": "private-lab", "status": "trusted", "trust_anchor_subject": "CN=Test Root"}]
         assert auditor.get("/api/certificate-inventory", params={"validity": "7"}).status_code == 200
         expired = auditor.get("/api/certificate-inventory", params={"validity": "expired"}).json()
         assert expired["total"] == 1 and expired["items"][0]["fingerprint"] == "bb:22"

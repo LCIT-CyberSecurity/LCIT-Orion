@@ -1562,5 +1562,11 @@ export const en = {
   "certificates.moreSources": "+{count} more source observations",
   "certificates.truncated": "The recent source window is capped. Some older or additional observations may not be listed.",
   "certificates.empty": "No certificates match this expiry window.",
+  "certificates.pkiPath": "Recorded PKI path",
+  "certificates.showPkiEvidence": "Show PKI evidence",
+  "certificates.leafSubject": "Leaf subject",
+  "certificates.anchor": "Trusted anchor recorded",
+  "certificates.chainStatus": "Chain validation",
+  "certificates.chainLimitation": "Intermediates are shown only when the scan recorded them. Subject/issuer names do not prove a validated path.",
 } as const;
 export type Messages = Record<keyof typeof en, string>;
