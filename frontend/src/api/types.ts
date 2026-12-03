@@ -44,6 +44,8 @@ export interface Run { id: string; name: string; definition_id: string | null; s
 export type RunCoverageControl = "tls" | "ipsec" | "ssh" | "dns_mail" | "service_identification" | "http_fingerprinting" | "udp_discovery" | "os_identification" | "host_discovery" | "quic";
 export interface RunCoverageItem { target: string; control: RunCoverageControl; state: "planned" | "observed" | "indeterminate" | "not_observed"; observation_count: number; reason: string }
 export interface RunCoverage { available: boolean; as_of: string | null; run_status: RunStatus; totals: { planned: number; observed: number; indeterminate: number; not_observed: number; pending: number }; disabled_controls: RunCoverageControl[]; planned_controls: RunCoverageControl[]; items: RunCoverageItem[]; items_truncated: boolean; limitation: string }
+export interface InventoryService { asset_id: string; asset_kind: "target" | "device"; asset_name: string; aliases: string[]; protocol: "tcp" | "udp"; port: number | null; value: Record<string, string>; status: string; source: string; origin: string; probe_ids: string[]; observed_at: string | null; confidence: number | null; method: string; identity_ambiguous: boolean; coverage: string }
+export interface InventoryServicesPage { items: InventoryService[]; pagination: { total: number; limit: number; offset: number; catalog_truncated: boolean } }
 export interface RunPage { items: Run[]; total: number; limit: number; offset: number }
 export interface TrustStoreResult { store_id: string; store_name: string; store_type: string; status: string; validation_error?: string; trust_anchor_subject?: string }
 export type TrustClass = "PUBLIC_TRUSTED" | "PRIVATE_TRUSTED" | "UNTRUSTED" | "NOT_TESTED" | "ERROR";

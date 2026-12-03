@@ -23,6 +23,10 @@ Everyone signed in can read shared results; only an object's owner (or an operat
    available. Export uses the active filters across all pages. CSV is UTF-8/RFC 4180 and prefixes spreadsheet formula
    cells with an apostrophe; JSON represents missing DNS provenance as `null`. Export files can contain internal target
    names, descriptions and DNS metadata, so store and share them according to your data-handling rules.
+   The **Observed services** tab lists bounded, paginated TCP/UDP service observations already persisted by scans,
+   with asset, port, product/version, state, source and observation time. Filters do not start a scan; filtered or
+   missing observations do not establish that a service is absent. A partial-source notice is shown when the
+   underlying inventory observation cap is reached.
 2. **Scans → Scans → New scan**: pick targets/groups, a *technical profile* (how to scan), one or more
    *policies* (what is acceptable; the latest published version is used), a report template, tags and SI. Optional
    mail-security checks are disabled by default; details and limits are described in [Mail security checks](mail-security.md).

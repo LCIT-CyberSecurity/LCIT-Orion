@@ -20,6 +20,7 @@ MAX_SOURCE_RUNS = 25
 MAX_SOURCE_OBSERVATIONS = 10_000
 MAX_OBSERVATIONS_PER_ASSET = 50
 MAX_OBSERVATIONS_PER_RESPONSE = 1000
+MAX_CATALOG_ASSETS = 10_000
 SAFE_PROTOCOLS = frozenset({"tcp", "udp", "icmp", "arp", "nd", "dns"})
 OBSERVATION_VALUES = (
     "port_state", "service", "product", "version", "os", "os_guess", "technology",
@@ -322,3 +323,44 @@ def list_assets(db: DbSession, *, kind: str, q: str, tag: str | None, si: uuid.U
                 break
     return {"items": selected, "pagination": {"total": sum(totals.values()), "limit": limit, "offset": offset,
             "observations_truncated": truncated_observations}}
+
+
+def list_services(db: DbSession, *, q: str, protocol: str | None, port: int | None,
+                  target_id: uuid.UUID | None, limit: int, offset: int) -> dict[str, Any]:
+    """List only service observations already attached by the normalized inventory adapter."""
+    assets = list_assets(db, kind="all", q="", tag=None, si=None, group_id=None, zone_id=None,
+                         probe_id=None, limit=MAX_CATALOG_ASSETS, offset=0)
+    needle = q.strip().casefold()
+    rows: list[dict[str, Any]] = []
+    for asset in assets["items"]:
+        if target_id and asset["id"] != str(target_id):
+            continue
+        for observation in asset["observations"]:
+            transport = str(observation.get("protocol") or "").casefold()
+            if transport not in {"tcp", "udp"}:
+                continue
+            if protocol and transport != protocol:
+                continue
+            if port is not None and observation.get("port") != port:
+                continue
+            value = observation.get("value") or {}
+            searchable = " ".join([asset["name"], *asset["aliases"], transport,
+                                   str(observation.get("port") or ""),
+                                   *(str(value.get(key) or "") for key in ("service", "product", "version", "technology"))])
+            if needle and needle not in searchable.casefold():
+                continue
+            rows.append({"asset_id": asset["id"], "asset_kind": asset["kind"], "asset_name": asset["name"],
+                         "aliases": asset["aliases"], "protocol": transport, "port": observation.get("port"),
+                         "value": value, "status": observation["status"], "source": observation["source"],
+                         "origin": observation["origin"], "probe_ids": observation["probe_ids"],
+                         "observed_at": observation["observed_at"], "confidence": observation["confidence"],
+                         "method": observation["method"], "identity_ambiguous": observation["identity_ambiguous"],
+                         "coverage": observation["coverage"]})
+    rows.sort(key=lambda row: (row["asset_name"].casefold(), row["protocol"], row["port"] or 0,
+                               str(row["value"].get("service") or "").casefold(),
+                               str(row["observed_at"] or ""), row["asset_id"]))
+    total = len(rows)
+    page = rows[offset:offset + limit]
+    return {"items": page, "pagination": {"total": total, "limit": limit, "offset": offset,
+            "catalog_truncated": (assets["pagination"]["total"] > len(assets["items"])
+                                  or assets["pagination"]["observations_truncated"])}}

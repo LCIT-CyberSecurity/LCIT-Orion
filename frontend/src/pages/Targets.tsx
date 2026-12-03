@@ -8,6 +8,7 @@ import { useAuth } from "../auth/AuthContext";
 import { DiscoveriesTab, DnsDiscoveryDialog } from "../components/DnsDiscovery";
 import { DnsLookalikeMonitors } from "../components/DnsLookalikeMonitors";
 import { NetworkDiscovery } from "../components/NetworkDiscovery";
+import { InventoryServices } from "../components/InventoryServices";
 import { EndpointExposureEditor } from "../components/EndpointExposureEditor";
 import { CheckList, ConfirmButton, Empty, ErrorNote, Note, PageHeader, TagList, TagsInput, useLoad } from "../components/common";
 import { Badge } from "../components/ui/badge";
@@ -208,7 +209,7 @@ export default function Targets() {
   const requestedTarget = searchParams.get("target");
   const requestedGroup = searchParams.get("group");
   const [linkNote, setLinkNote] = useState<"notFound" | "readOnly" | null>(null);
-  const [selectedTab, setSelectedTab] = useState(requestedTab === "dns" || requestedDiscovery ? "dns" : requestedGroup ? "groups" : "targets");
+  const [selectedTab, setSelectedTab] = useState(requestedTab === "dns" || requestedDiscovery ? "dns" : requestedTab === "services" ? "services" : requestedGroup ? "groups" : "targets");
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
@@ -286,7 +287,7 @@ export default function Targets() {
       <ErrorNote error={err} />
       {(requestedTarget || requestedGroup) && linkNote && <Note tone="warning" className="mb-3">{t(linkNote === "readOnly" ? (requestedGroup ? "group.linkReadOnly" : "target.linkReadOnly") : (requestedGroup ? "group.linkNotFound" : "target.linkNotFound"))}</Note>}
       <Tabs value={selectedTab} onValueChange={setSelectedTab}>
-        <TabsList><TabsTrigger value="targets">{t("targets.targets")}</TabsTrigger><TabsTrigger value="groups">{t("targets.groups")}</TabsTrigger><TabsTrigger value="dns">{t("dd.tab")}</TabsTrigger>{atLeast("OPERATOR") && <TabsTrigger value="network-discovery">{t("map.snmp.title")}</TabsTrigger>}<TabsTrigger value="si">{t("targets.si")}</TabsTrigger><TabsTrigger value="tags">{t("targets.tags")}</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="targets">{t("targets.targets")}</TabsTrigger><TabsTrigger value="services">{t("inventory.services.title" as never)}</TabsTrigger><TabsTrigger value="groups">{t("targets.groups")}</TabsTrigger><TabsTrigger value="dns">{t("dd.tab")}</TabsTrigger>{atLeast("OPERATOR") && <TabsTrigger value="network-discovery">{t("map.snmp.title")}</TabsTrigger>}<TabsTrigger value="si">{t("targets.si")}</TabsTrigger><TabsTrigger value="tags">{t("targets.tags")}</TabsTrigger></TabsList>
         <TabsContent value="targets">
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <Input aria-label={t("action.search")} placeholder={t("action.search")} className="w-56" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -322,6 +323,7 @@ export default function Targets() {
               ))}</tbody></Table>
           ) : <Empty>{t("target.none")}</Empty>}</Card>
         </TabsContent>
+        <TabsContent value="services"><InventoryServices /></TabsContent>
         <TabsContent value="groups">
           <div className="mb-3 flex justify-end"><Button onClick={() => { setEditG(undefined); setDialog("group"); }}><Plus />{t("group.new")}</Button></div>
           <Card>{groups.data?.length ? (
