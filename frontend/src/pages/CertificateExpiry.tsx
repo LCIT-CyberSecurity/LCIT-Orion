@@ -39,6 +39,7 @@ export default function CertificateExpiry() {
     <Card>{data?.items.length ? <Table><thead><tr>
       <Th>{t("certificates.subject" as never)}</Th><Th>{t("certificates.issuer" as never)}</Th><Th>{t("certificates.fingerprint" as never)}</Th>
       <Th>{t("certificates.validUntil" as never)}</Th><Th>{t("certificates.remaining" as never)}</Th><Th>{t("certificates.sources" as never)}</Th>
+      <Th>{t("certificates.pkiPath" as never)}</Th>
     </tr></thead><tbody>{data.items.map((certificate, index) => <tr key={`${certificate.fingerprint ?? "unknown"}:${index}`}>
       <Td>{certificate.subject || t("certificates.unknown" as never)}<small className="block text-muted">{certificate.trust_classification || t("certificates.notEvaluated" as never)}</small></Td>
       <Td>{certificate.issuer || "—"}</Td><Td className="font-mono text-xs">{certificate.fingerprint || t("certificates.unknownFingerprint" as never)}</Td>
@@ -48,6 +49,18 @@ export default function CertificateExpiry() {
         <Link className="row-link" to={`/scans/${encodeURIComponent(source.run_id)}`}>{source.hostname || source.ip_address || source.endpoint_id}</Link>
         <small className="block text-muted">{source.run_name} · {source.port} · {source.observed_at ? formatDate(source.observed_at, locale) : t("certificates.unknown" as never)}</small>
       </li>)}</ul>{certificate.observations.length > 5 && <small className="text-muted">{t("certificates.moreSources", { count: certificate.observations.length - 5 })}</small>}</Td>
+      <Td><details><summary className="cursor-pointer text-sm">{t("certificates.showPkiEvidence" as never)}</summary>
+        <div className="mt-2 space-y-1 text-xs">
+          <div><strong>{t("certificates.leafSubject" as never)}:</strong> {certificate.subject || t("certificates.unknown" as never)}</div>
+          <div><strong>{t("certificates.issuer" as never)}:</strong> {certificate.issuer || t("certificates.unknown" as never)}</div>
+          <div><strong>{t("certificates.anchor" as never)}:</strong> {certificate.trust_anchor || t("certificates.unknown" as never)}</div>
+          <div><strong>{t("certificates.chainStatus" as never)}:</strong> {certificate.chain_validation_status || certificate.trust_classification || t("certificates.notEvaluated" as never)}</div>
+          <ul>{(certificate.trust_store_results ?? []).map((store, storeIndex) => <li key={`${store.store_name ?? "store"}:${storeIndex}`}>
+            {store.store_name || t("certificates.unknown" as never)}: {store.status || t("certificates.notEvaluated" as never)}{store.trust_anchor_subject ? ` · ${t("certificates.anchor" as never)}: ${store.trust_anchor_subject}` : ""}
+          </li>)}</ul>
+          <p className="text-muted">{t("certificates.chainLimitation" as never)}</p>
+        </div>
+      </details></Td>
     </tr>)}</tbody></Table> : !loading && <Empty>{t("certificates.empty" as never)}</Empty>}</Card>
     {loading && <p className="mt-3 text-sm text-muted" role="status">{t("state.loading" as never)}</p>}
     <div className="mt-3 flex items-center justify-end gap-3 text-sm">

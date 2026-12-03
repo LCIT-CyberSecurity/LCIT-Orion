@@ -237,16 +237,25 @@ def certificate_inventory(
                 remaining_days = (expiry - now).days
             except ValueError:
                 pass
+        raw_store_results = cert.get("trust_store_results")
+        store_results = [{key: result.get(key) for key in ("store_name", "status", "trust_anchor_subject") if result.get(key) is not None}
+                         for result in raw_store_results if isinstance(result, dict)] if isinstance(raw_store_results, list) else []
         item = inventory.setdefault(fingerprint, {
             "fingerprint": cert.get("fingerprint"), "subject": cert.get("subject"), "issuer": cert.get("issuer"),
             "valid_until": valid_until, "remaining_days": remaining_days,
             "trust_classification": cert.get("trust_classification"), "status": cert.get("status"),
+            "chain_validation_status": cert.get("chain_validation_status"), "trust_anchor": cert.get("trust_anchor"),
+            "trusted_by": cert.get("trusted_by") or [],
+            "trust_store_results": store_results,
             "observations": [], "latest_observed_at": observed_at.isoformat() if observed_at else None,
         })
         if observed_at and (not item["latest_observed_at"] or observed_at.isoformat() > item["latest_observed_at"]):
             item.update({"subject": cert.get("subject"), "issuer": cert.get("issuer"), "valid_until": valid_until,
                          "remaining_days": remaining_days, "trust_classification": cert.get("trust_classification"),
-                         "status": cert.get("status"), "latest_observed_at": observed_at.isoformat()})
+                         "status": cert.get("status"), "chain_validation_status": cert.get("chain_validation_status"),
+                         "trust_anchor": cert.get("trust_anchor"), "trusted_by": cert.get("trusted_by") or [],
+                         "trust_store_results": store_results,
+                         "latest_observed_at": observed_at.isoformat()})
         item["observations"].append({
             "run_id": str(run.id), "run_name": run.name, "run_status": run.status,
             "observed_at": observed_at.isoformat() if observed_at else None,
