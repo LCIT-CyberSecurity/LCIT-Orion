@@ -228,6 +228,79 @@ def crypto_posture(
             "observations_truncated": observations_truncated}
 
 
+@router.get("/finding-worklist")
+def finding_worklist(
+    q: str = Query(default="", max_length=200),
+    severity: Literal["critical", "high", "medium", "low", "informational"] | None = None,
+    category: str | None = Query(default=None, max_length=80),
+    status: str | None = Query(default=None, max_length=40),
+    si: uuid.UUID | None = None, mine: bool = False,
+    limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0, le=10_000),
+    db: DbSession = Depends(get_db), user: User = Depends(auditor),
+) -> dict:
+    """Group immutable finding observations across a bounded set of accessible runs; absence is never a resolution."""
+    run_stmt = results.filter_runs(select(ScanRun), db, mine_of=user if mine else None, si=si)
+    run_stmt = run_stmt.where(ScanRun.status.in_(("completed", "partial")))
+    run_total = db.scalar(select(func.count()).select_from(run_stmt.order_by(None).subquery())) or 0
+    selected_runs = db.execute(run_stmt.order_by(ScanRun.queued_at.desc(), ScanRun.id.desc()).limit(500)).scalars().all()
+    run_by_id = {run.id: run for run in selected_runs}
+    if not run_by_id:
+        return {"items": [], "total": 0, "limit": limit, "offset": offset, "source_truncated": run_total > 500}
+
+    stmt = select(RunFinding, ScanRun).join(ScanRun, ScanRun.id == RunFinding.run_id).where(RunFinding.run_id.in_(run_by_id))
+    if category:
+        stmt = stmt.where(RunFinding.category == category)
+    if status:
+        stmt = stmt.where(RunFinding.status == status)
+    rows = db.execute(stmt.order_by(ScanRun.queued_at.desc(), ScanRun.id.desc(), RunFinding.id).limit(10_001)).all()
+    source_truncated = run_total > 500 or len(rows) > 10_000
+    rows = rows[:10_000]
+    groups: dict[tuple[str, str, str], dict] = {}
+    severity_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "informational": 4}
+    for finding, run in rows:
+        endpoint_ids = [str(value)[:120] for value in (finding.affected_endpoint_ids or []) if value]
+        scoped_endpoints = list(dict.fromkeys(endpoint_ids)) or [""]
+        observed_at = run.finished_at or run.started_at or run.queued_at
+        for endpoint_id in scoped_endpoints:
+            key = (finding.finding_id, finding.category, endpoint_id)
+            group = groups.setdefault(key, {
+                "finding_id": finding.finding_id, "category": finding.category, "endpoint_id": endpoint_id or None,
+                "title": finding.title, "severity": finding.severity, "latest_status": finding.status,
+                "latest_seen_at": observed_at.isoformat() if observed_at else None, "occurrence_count": 0,
+                "run_ids": set(), "sources": [],
+            })
+            group["occurrence_count"] += 1
+            group["run_ids"].add(str(run.id))
+            if severity_rank.get(finding.severity, 99) < severity_rank.get(group["severity"], 99):
+                group["severity"] = finding.severity
+            if len(group["sources"]) < 50:
+                group["sources"].append({
+                    "run_id": str(run.id), "run_name": run.name, "run_status": run.status,
+                    "finding_status": finding.status, "observed_at": observed_at.isoformat() if observed_at else None,
+                    "evidence": (finding.evidence or "")[:2_000], "remediation": (finding.remediation or "")[:1_000],
+                })
+            if observed_at and observed_at.isoformat() == group["latest_seen_at"]:
+                group["title"] = finding.title
+                group["latest_status"] = finding.status
+
+    query = q.casefold().strip()
+    items = []
+    for group in groups.values():
+        group["run_count"] = len(group.pop("run_ids"))
+        group["sources_truncated"] = group["occurrence_count"] > len(group["sources"])
+        # Severity filters apply to the cross-run aggregate; retain the lower-severity
+        # source observations so occurrence and run counts remain truthful.
+        if severity and group["severity"] != severity:
+            continue
+        if query and not any(query in str(group.get(key) or "").casefold() for key in ("finding_id", "category", "endpoint_id", "title")):
+            continue
+        items.append(group)
+    items.sort(key=lambda item: (severity_rank.get(item["severity"], 99), item["latest_seen_at"] or "", item["finding_id"], item["endpoint_id"] or ""))
+    total = len(items)
+    return {"items": items[offset:offset + limit], "total": total, "limit": limit, "offset": offset,
+            "source_truncated": source_truncated, "resolution_inferred": False}
+
+
 @router.get("/certificate-inventory")
 def certificate_inventory(
     q: str = Query(default="", max_length=200),
