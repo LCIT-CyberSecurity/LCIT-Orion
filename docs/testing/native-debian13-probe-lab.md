@@ -59,8 +59,7 @@ Do not run these commands until the infrastructure plan, guest identity, network
 After confirming you are on the disposable Debian 13 guest, create its explicit marker and run the read-only preflight:
 
 ```sh
-install -o root -g root -m 0600 /dev/null /etc/orion-probe-native-lab
-printf '%s\n' 'ORION_DISPOSABLE_DEBIAN13_LAB=1' > /etc/orion-probe-native-lab
+( umask 077; set -C; printf '%s\n' 'ORION_DISPOSABLE_DEBIAN13_LAB=1' > /etc/orion-probe-native-lab )
 install -d -o root -g root -m 0700 /root/orion-probe-lab
 chmod 0700 /root/native-debian13-lab.sh
 /root/native-debian13-lab.sh preflight
