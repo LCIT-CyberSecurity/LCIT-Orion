@@ -1,12 +1,12 @@
 import { Download } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, downloadUrl } from "../api/client";
-import type { Definition, Run, SI, Tag } from "../api/types";
+import type { Run, RunPage } from "../api/types";
 import { Empty, ErrorNote, PageHeader, StatusBadge, useLoad } from "../components/common";
+import { RunSearchFilters } from "../components/RunSearchFilters";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
-import { Select } from "../components/ui/input";
 import { DataTable, type Column } from "../components/DataTable";
 import { useI18n } from "../i18n";
 import { formatDate } from "../lib/utils";
@@ -15,22 +15,27 @@ import { useAuth } from "../auth/AuthContext";
 export default function Reports({ embedded = false }: { embedded?: boolean }) {
   const { t, locale } = useI18n();
   const { atLeast } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const canSeeDefinitions = atLeast("USER");
-  const [tag, setTag] = useState(searchParams.get("tag") ?? "");
-  const [si, setSi] = useState(searchParams.get("si") ?? "");
-  const [definition, setDefinition] = useState(searchParams.get("definition_id") ?? "");
-  const [status, setStatus] = useState(searchParams.get("status") ?? "");
-  const [format, setFormat] = useState(searchParams.get("format") ?? "");
+  const tag = searchParams.get("tag") ?? "";
+  const si = searchParams.get("si") ?? "";
+  const definition = searchParams.get("definition_id") ?? "";
+  const status = searchParams.get("status") ?? "";
+  const format = searchParams.get("format") ?? "";
   const runId = searchParams.get("run_id") ?? "";
-  const [from, setFrom] = useState(searchParams.get("from") ?? "");
-  const [to, setTo] = useState(searchParams.get("to") ?? "");
-  const { data, error } = useLoad(() => api<Run[]>("/scan-runs", { params: { tag, si, limit: "200" } }), [tag, si]);
-  const { data: tags } = useLoad(() => api<Tag[]>("/tags"));
-  const { data: systems } = useLoad(() => api<SI[]>("/information-systems"));
-  const { data: definitions } = useLoad(() => canSeeDefinitions ? api<Definition[]>("/scan-definitions") : Promise.resolve([]), [canSeeDefinitions]);
+  const from = searchParams.get("from") ?? "";
+  const to = searchParams.get("to") ?? "";
+  const mine = searchParams.get("mine") === "true";
+  const requestedOffset = Number(searchParams.get("offset") ?? "0");
+  const offset = Number.isFinite(requestedOffset) ? Math.min(1_000_000, Math.max(0, Math.floor(requestedOffset / 100) * 100)) : 0;
+  const query = searchParams.get("q") ?? "";
+  const { data, error } = useLoad(() => api<RunPage>("/scan-runs/search", { params: {
+    q: query, status, date_from: from, date_to: to, definition_id: definition, tag, si, mine, run_id: runId, with_reports: true,
+    limit: "100", offset: String(offset),
+  } }), [query, status, from, to, definition, tag, si, mine, runId, offset]);
+  const { data: definitions } = useLoad(() => canSeeDefinitions ? api<{ id: string; name: string }[]>("/scan-definitions") : Promise.resolve([]), [canSeeDefinitions]);
   const definitionNames = useMemo(() => new Map((definitions ?? []).map((d) => [d.id, d.name])), [definitions]);
-  const rows = (data ?? []).filter((r) => {
+  const rows = (data?.items ?? []).filter((r) => {
     if (!r.reports.length) return false;
     if (runId && r.id !== runId) return false;
     if (definition && r.definition_id !== definition) return false;
@@ -52,19 +57,20 @@ export default function Reports({ embedded = false }: { embedded?: boolean }) {
       return <Button key={x.format} size="sm" variant="outline" asChild><a href={downloadUrl(r.id, x.format, html)} target={html ? "_blank" : undefined} rel={html ? "noreferrer" : undefined}><Download />{label}</a></Button>;
     })}</div> },
   ];
+  const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / 100));
   return (
     <>
       {!embedded && <PageHeader title={t("nav.reports")} />}
-      <div className="mb-3 flex flex-wrap items-center gap-3">
-        {canSeeDefinitions && <Select aria-label={t("scans.definitions")} className="w-52" value={definition} onChange={(e) => setDefinition(e.target.value)}><option value="">{t("filter.allDefinitions")}</option>{definitions?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select>}
-        <Select aria-label={t("col.status")} className="w-44" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">{t("filter.allStatuses")}</option>{["queued", "running", "completed", "partial", "failed", "cancelled", "expired"].map((s) => <option key={s} value={s}>{t(`status.${s}` as never)}</option>)}</Select>
-        <Select aria-label={t("filter.format")} className="w-40" value={format} onChange={(e) => setFormat(e.target.value)}><option value="">{t("filter.allFormats")}</option>{[...new Set((data ?? []).flatMap((r) => r.reports.map((report) => report.format)))].sort().map((value) => <option key={value} value={value}>{value === "service_csv" ? "SERVICES CSV" : value === "http_fingerprinting_csv" ? "HTTP FINGERPRINTING CSV" : value === "mail_security_csv" ? "MAIL CSV" : value.toUpperCase()}</option>)}</Select>
-        <label className="flex items-center gap-2 text-sm">{t("filter.from")}<input aria-label={t("filter.from")} type="date" className="input w-auto" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="flex items-center gap-2 text-sm">{t("filter.to")}<input aria-label={t("filter.to")} type="date" className="input w-auto" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-        <Select aria-label="SI" className="w-52" value={si} onChange={(e) => setSi(e.target.value)}><option value="">{t("filter.allSi")}</option>{systems?.map((s) => <option key={s.id} value={s.id}>{s.parent_id ? "↳ " : ""}{s.name}</option>)}</Select>
-        <Select aria-label="Tag" className="w-40" value={tag} onChange={(e) => setTag(e.target.value)}><option value="">{t("filter.allTags")}</option>{tags?.map((x) => <option key={x.id} value={x.name}>{x.name}</option>)}</Select>
-      </div>
+      <RunSearchFilters showFormat />
       <ErrorNote error={error} />
+      <div className="mb-3 flex items-center justify-between text-sm" aria-live="polite">
+        <span>{t("scans.search.count", { total: data?.total ?? 0 })}</span>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" disabled={!data || offset === 0} onClick={() => setSearchParams((previous) => { const next = new URLSearchParams(previous); const value = Math.max(0, offset - 100); if (value) next.set("offset", String(value)); else next.delete("offset"); return next; })}>{t("target.page.previous")}</Button>
+          <span>{t("scans.search.page", { page: Math.floor(offset / 100) + 1, pages: pageCount })}</span>
+          <Button size="sm" variant="outline" disabled={!data || offset + 100 >= data.total || offset >= 1_000_000} onClick={() => setSearchParams((previous) => { const next = new URLSearchParams(previous); next.set("offset", String(offset + 100)); return next; })}>{t("target.page.next")}</Button>
+        </div>
+      </div>
       <Card>{rows.length ? <DataTable rows={rows} rowKey={(r) => r.id} columns={columns} /> : <Empty>{t("reports.none")}</Empty>}</Card>
     </>
   );

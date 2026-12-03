@@ -968,6 +968,8 @@ export const de: Messages = {
   "scans.last": "Letzte Ausführung",
   "scans.trend": "ggü. vorher",
   "scans.search": "Scan suchen",
+  "scans.search.count": "{total} passende Scans",
+  "scans.search.page": "Seite {page} von {pages}",
   "admin.trustStores": "Vertrauensstellen",
   "ts.subtitle": "Vertrauensspeicher mit den CA-Zertifikaten zur Prüfung von Zertifikaten privater PKIs. Ein Profil wählt die zu verwendenden Speicher.",
   "ts.new": "Neuer Vertrauensspeicher",

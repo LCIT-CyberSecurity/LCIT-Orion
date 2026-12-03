@@ -967,6 +967,8 @@ export const en = {
   "scans.last": "Last run",
   "scans.trend": "vs previous",
   "scans.search": "Search a scan",
+  "scans.search.count": "{total} matching scans",
+  "scans.search.page": "Page {page} of {pages}",
   "admin.trustStores": "Trust authorities",
   "ts.subtitle": "Trust stores holding the CA certificates used to verify certificates issued by private PKIs. A profile selects the stores to use.",
   "ts.new": "New trust store",

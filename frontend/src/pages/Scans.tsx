@@ -2,7 +2,7 @@ import { FileText, Play, Plus, RotateCcw, Trash2, Pencil, Network } from "lucide
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, downloadUrl } from "../api/client";
-import type { Definition, Group, MailSecurityConfig, MapZone, RemoteProbe, Run, SI, Target, Template, Versioned } from "../api/types";
+import type { Definition, Group, MailSecurityConfig, MapZone, RemoteProbe, Run, RunPage, SI, Target, Template, Versioned } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { CheckList, ConfirmButton, Empty, ErrorNote, Note, PageHeader, StatusBadge, TagList, TagsInput, useLoad } from "../components/common";
 import { Button } from "../components/ui/button";
@@ -19,6 +19,7 @@ import { formatDate, formatDuration } from "../lib/utils";
 import Reports from "./Reports";
 import { DnsScanTargetImport } from "../components/DnsScanTargetImport";
 import { ScanActivityPanel } from "../components/ScanActivityPanel";
+import { RunSearchFilters } from "../components/RunSearchFilters";
 
 const DEFAULT_MAIL_SECURITY: MailSecurityConfig = { enabled: false, checks: { spf: true, dmarc: true, dkim: false, mta_sts: true, tls_rpt: true, dane: false }, dkim_selectors: [] };
 const MAIL_CHECKS = ["spf", "dmarc", "dkim", "mta_sts", "tls_rpt", "dane"] as const;
@@ -161,8 +162,6 @@ export default function Scans() {
   const { user, atLeast } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [mine, setMine] = useState(!atLeast("OPERATOR"));
-  const [status, setStatus] = useState("");
   const [grouped, setGrouped] = useState(true);
   const requestedTab = searchParams.get("tab");
   const tab = requestedTab === "scans" || requestedTab === "reports" ? requestedTab : "history";
@@ -175,9 +174,25 @@ export default function Scans() {
   const [remoteDefinition, setRemoteDefinition] = useState<Definition | null>(null);
   const [remoteProbeIds, setRemoteProbeIds] = useState<string[]>([]);
   const [error, setError] = useState<unknown>();
-  // The same permission-filtered, persisted run feed drives both this history and the activity summary.
-  const { data: runs, reload } = useLoad(() => api<Run[]>("/scan-runs", { params: { mine, limit: "500" } }), [mine], 5000);
-  const visibleRuns = runs?.filter((run) => !status || run.status === status);
+  // Keep the compact feed for activity; the history uses server-side filtering and pagination below.
+  const mine = searchParams.has("mine") ? searchParams.get("mine") === "true" : !atLeast("OPERATOR");
+  const query = searchParams.get("q") ?? "";
+  const status = searchParams.get("status") ?? "";
+  const dateFrom = searchParams.get("from") ?? "";
+  const dateTo = searchParams.get("to") ?? "";
+  const definitionId = searchParams.get("definition_id") ?? "";
+  const tag = searchParams.get("tag") ?? "";
+  const si = searchParams.get("si") ?? "";
+  const runId = searchParams.get("run_id") ?? "";
+  const requestedOffset = Number(searchParams.get("offset") ?? "0");
+  const offset = Number.isFinite(requestedOffset) ? Math.min(1_000_000, Math.max(0, Math.floor(requestedOffset / 100) * 100)) : 0;
+  const { data: runs, reload: reloadRuns } = useLoad(() => api<Run[]>("/scan-runs", { params: { mine, limit: "500" } }), [mine], 5000);
+  const { data: history, reload: reloadHistory } = useLoad(() => api<RunPage>("/scan-runs/search", { params: {
+    q: query, status, date_from: dateFrom, date_to: dateTo, definition_id: definitionId, tag, si, mine, run_id: runId,
+    limit: "100", offset: String(offset),
+  } }), [query, status, dateFrom, dateTo, definitionId, tag, si, mine, runId, offset]);
+  const visibleRuns = history?.items;
+  const refreshRuns = async () => { await Promise.all([reloadRuns(), reloadHistory()]); };
   const { data: defs, reload: reloadDefs } = useLoad(() => api<Definition[]>("/scan-definitions"));
   const { data: remoteProbes } = useLoad(() => atLeast("OPERATOR") ? api<RemoteProbe[]>("/remote-probes") : Promise.resolve([]));
   const { data: zones } = useLoad(() => atLeast("OPERATOR") ? api<MapZone[]>("/map/zones") : Promise.resolve([]));
@@ -223,8 +238,8 @@ export default function Scans() {
         {r.reports.some((x) => x.format === "ipsec_html") && <Button asChild size="sm" variant="outline"><a href={downloadUrl(r.id, "ipsec_html", true)} target="_blank" rel="noreferrer"><FileText />IPsec</a></Button>}
         {r.reports.some((x) => x.format === "ssh_html") && <Button asChild size="sm" variant="outline"><a href={downloadUrl(r.id, "ssh_html", true)} target="_blank" rel="noreferrer"><FileText />SSH</a></Button>}
         {r.definition_id && !(r.status === "queued" || r.status === "running") && <Button size="sm" variant="outline" onClick={() => void launch(r.definition_id as string)}><RotateCcw />{t("scans.rescan")}</Button>}
-        {atLeast("OPERATOR") && !(r.status === "queued" || r.status === "running") && <ConfirmButton variant="outline" label={<Trash2 className="size-4" />} confirm={t("confirm.deleteScan")} onConfirm={async () => { try { await api(`/scan-runs/${r.id}`, { method: "DELETE" }); void reload(); } catch (e) { setError(e); } }} />}
-        {(r.status === "queued" || r.status === "running") && (r.initiated_by === user?.id || atLeast("OPERATOR")) && <ConfirmButton variant="outline" label={t("action.cancelScan")} confirm={t("confirm.cancelScan")} onConfirm={async () => { try { await api(`/scan-runs/${r.id}/cancel`, { method: "POST" }); void reload(); } catch (e) { setError(e); } }} />}
+        {atLeast("OPERATOR") && !(r.status === "queued" || r.status === "running") && <ConfirmButton variant="outline" label={<Trash2 className="size-4" />} confirm={t("confirm.deleteScan")} onConfirm={async () => { try { await api(`/scan-runs/${r.id}`, { method: "DELETE" }); void refreshRuns(); } catch (e) { setError(e); } }} />}
+        {(r.status === "queued" || r.status === "running") && (r.initiated_by === user?.id || atLeast("OPERATOR")) && <ConfirmButton variant="outline" label={t("action.cancelScan")} confirm={t("confirm.cancelScan")} onConfirm={async () => { try { await api(`/scan-runs/${r.id}/cancel`, { method: "POST" }); void refreshRuns(); } catch (e) { setError(e); } }} />}
       </div>) },
   ];
   const defColumns: Column<Definition>[] = [
@@ -249,18 +264,23 @@ export default function Scans() {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList><TabsTrigger value="scans">{t("nav.scans")}</TabsTrigger><TabsTrigger value="history">{t("scans.history")}</TabsTrigger><TabsTrigger value="reports">{t("nav.reports")}</TabsTrigger></TabsList>
         <TabsContent value="history">
-          <div className="mb-3 flex flex-wrap items-center gap-3">
-            {atLeast("OPERATOR") && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />{t("scans.onlyMine")}</label>}
-            <Select aria-label={t("col.status")} className="w-44" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">{t("filter.allStatuses")}</option>{["queued", "running", "completed", "partial", "failed", "cancelled", "expired"].map((s) => <option key={s} value={s}>{t(`status.${s}` as never)}</option>)}</Select>
+          <RunSearchFilters />
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-sm" aria-live="polite">
+            <span>{t("scans.search.count", { total: history?.total ?? 0 })}</span>
             <div className="segmented" role="group" aria-label={t("scans.runs")}>
               <button type="button" aria-pressed={grouped} className={grouped ? "active" : ""} onClick={() => setGrouped(true)}>{t("scans.group")}</button>
               <button type="button" aria-pressed={!grouped} className={!grouped ? "active" : ""} onClick={() => setGrouped(false)}>{t("scans.flat")}</button>
             </div>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="outline" aria-label={t("target.page.previous")} disabled={!history || offset === 0} onClick={() => setSearchParams((previous) => { const next = new URLSearchParams(previous); const value = Math.max(0, offset - 100); if (value) next.set("offset", String(value)); else next.delete("offset"); return next; })}>{t("target.page.previous")}</Button>
+              <span>{t("scans.search.page", { page: Math.floor(offset / 100) + 1, pages: Math.max(1, Math.ceil((history?.total ?? 0) / 100)) })}</span>
+              <Button size="sm" variant="outline" aria-label={t("target.page.next")} disabled={!history || offset + 100 >= history.total || offset >= 1_000_000} onClick={() => setSearchParams((previous) => { const next = new URLSearchParams(previous); next.set("offset", String(offset + 100)); return next; })}>{t("target.page.next")}</Button>
+            </div>
           </div>
           <Card>{visibleRuns?.length ? (grouped
             ? <div className="card-body"><GroupedRuns runs={visibleRuns} canDelete={atLeast("OPERATOR")} canCancel={(r) => r.initiated_by === user?.id || atLeast("OPERATOR")}
-                onRescan={(id) => void launch(id)} onCancel={async (id) => { try { await api(`/scan-runs/${id}/cancel`, { method: "POST" }); void reload(); } catch (e) { setError(e); } }}
-                onDelete={async (id) => { try { await api(`/scan-runs/${id}`, { method: "DELETE" }); void reload(); } catch (e) { setError(e); } }} /></div>
+                onRescan={(id) => void launch(id)} onCancel={async (id) => { try { await api(`/scan-runs/${id}/cancel`, { method: "POST" }); void refreshRuns(); } catch (e) { setError(e); } }}
+                onDelete={async (id) => { try { await api(`/scan-runs/${id}`, { method: "DELETE" }); void refreshRuns(); } catch (e) { setError(e); } }} /></div>
             : <DataTable rows={visibleRuns} rowKey={(r) => r.id} columns={runColumns} defaultSort={{ key: "date", dir: "desc" }} />) : <Empty>{t("scans.none")}</Empty>}</Card>
         </TabsContent>
         <TabsContent value="scans">

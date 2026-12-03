@@ -968,6 +968,8 @@ export const fr: Messages = {
   "scans.last": "Dernière exécution",
   "scans.trend": "vs précédent",
   "scans.search": "Rechercher un scan",
+  "scans.search.count": "{total} scans correspondants",
+  "scans.search.page": "Page {page} sur {pages}",
   "admin.trustStores": "Autorités de confiance",
   "ts.subtitle": "Magasins de confiance contenant les certificats d'autorités utilisés pour vérifier les certificats émis par des PKI privées. Un profil choisit les magasins à utiliser.",
   "ts.new": "Nouveau magasin",
