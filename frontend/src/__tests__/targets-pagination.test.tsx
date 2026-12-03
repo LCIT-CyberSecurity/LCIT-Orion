@@ -29,7 +29,7 @@ vi.mock("../api/client", async (original) => ({
   }),
 }));
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); calls.length = 0; });
 
 describe("Targets: server-side pagination", () => {
   it("loads stable pages, debounces search and clears filters", async () => {
@@ -53,5 +53,21 @@ describe("Targets: server-side pagination", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(calls.at(-1)?.params?.q).toBe(""));
     await screen.findByText("205 targets");
+  }, 10000);
+
+  it("saves only bounded account-local filters and restores them", async () => {
+    render(<MemoryRouter><I18nProvider initial="en"><Targets /></I18nProvider></MemoryRouter>);
+    await screen.findByText("host-000.example.org");
+    fireEvent.change(screen.getByRole("textbox", { name: "Search" }), { target: { value: "host-200" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Only mine" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "View name" }), { target: { value: "My DNS assets" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save current" }));
+    await waitFor(() => expect((screen.getByRole("combobox", { name: "Saved views" }) as HTMLSelectElement).value).not.toBe(""));
+    const stored = localStorage.getItem("orion.saved-inventory-views.v1.u1");
+    expect(stored).toContain("My DNS assets");
+    expect(stored).not.toContain("host-200");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Only mine" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(calls.at(-1)?.params?.mine).toBe(true));
   }, 10000);
 });

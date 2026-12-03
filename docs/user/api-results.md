@@ -25,6 +25,8 @@ The authenticated `GET /api/finding-worklist` groups persisted finding observati
 
 The WebUI **Findings** worklist is a read-only view over this endpoint. It exposes the recorded status and source evidence/recommendation, links to the originating run, and does not add assignment, acknowledgement, or resolution state. Values are rendered as text and remain scoped by the API's auditor RBAC.
 
+Inventory filters can be saved in the current browser under an account-specific key. Versioned storage is validated on read and is limited to 20 named views (80-character names). Views contain only existing inventory tab, tag, information-system, ownership, and DNS-provenance filters; free-text search, session data, credentials, and tokens are not stored. Clearing browser storage removes these local-only views.
+
 Data semantics: values are those collected by the engine. Anything not collected is `null` (for instance the certificate start of validity, which the engine does not store, or `summary` on a scan that has no results). A finding on an endpoint that was not tested again is `not_retested`, never `fixed`.
 
 Notes: the internal `/api/docs` and `/api/openapi.json` are no longer published; `/swagger` is the only API documentation. Behind Nginx, `/swagger` is proxied to the API (see `ops/docker/nginx/default.conf`).
