@@ -7,7 +7,7 @@ from orion_app.services.technical_inventory import _observation
 def test_observation_serializer_is_allowlisted_and_keeps_identity_evidence_separate():
     when = datetime(2026, 12, 1, tzinfo=UTC)
     target = SimpleNamespace(value="host.example")
-    run = SimpleNamespace(finished_at=when, started_at=when, queued_at=when)
+    run = SimpleNamespace(id="00000000-0000-4000-8000-000000000001", finished_at=when, started_at=when, queued_at=when)
     row = {
         "target": "192.0.2.10", "scope_targets": ["host.example"], "transport": "tcp", "port": 445,
         "port_state": "open", "service": "microsoft-ds", "product": "Samba", "version": "4",
@@ -21,6 +21,7 @@ def test_observation_serializer_is_allowlisted_and_keeps_identity_evidence_separ
     assert result["identity_link"] == "declared_scope_alias"
     assert result["value"] == {"port_state": "open", "service": "microsoft-ds", "product": "Samba", "version": "4"}
     assert result["scope"] == "host.example" and result["status"] == "observed"
+    assert result["run_id"] == "00000000-0000-4000-8000-000000000001"
     assert "password" not in str(result) and "private_metadata" not in str(result)
 
 

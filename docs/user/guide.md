@@ -24,7 +24,8 @@ Everyone signed in can read shared results; only an object's owner (or an operat
    cells with an apostrophe; JSON represents missing DNS provenance as `null`. Export files can contain internal target
    names, descriptions and DNS metadata, so store and share them according to your data-handling rules.
    The **Observed services** tab lists bounded, paginated TCP/UDP service observations already persisted by scans,
-   with asset, port, product/version, state, source and observation time. Filters do not start a scan; filtered or
+   with asset, port, product/version, state, source and observation time. Explicit target and source-run identifiers
+   link to their existing target and scan views; rows without those identifiers remain unlinked. Filters do not start a scan; filtered or
    missing observations do not establish that a service is absent. A partial-source notice is shown when the
    underlying inventory observation cap is reached.
    Use the eye action on a target row for its technical details, aliases, groups, zones and bounded observations.

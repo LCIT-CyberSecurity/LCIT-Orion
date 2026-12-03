@@ -669,6 +669,7 @@ export const fr: Messages = {
   "inventory.services.unknown": "Service inconnu",
   "inventory.services.empty": "Aucune observation de service persistée ne correspond à ces filtres.",
   "inventory.services.note": "Cette vue lit uniquement les observations de scans existantes. Aucune observation ne prouve pas l’absence du service.",
+  "inventory.services.openRun": "Ouvrir le scan",
   "inventory.search.os": "Système d’exploitation",
   "inventory.search.technology": "Technologie",
   "inventory.search.status": "État de l’observation",

@@ -167,6 +167,7 @@ def _observation(row: Any, run: Any, target: Target, aliases: set[str], probe_id
     else:
         identity_link = "recorded_dns_alias"
     return {
+        "run_id": str(run.id) if getattr(run, "id", None) is not None else None,
         "protocol": protocol, "port": port, "value": values,
         "method": _safe(row.get("method"), 120) or "Orion recorded observation",
         "evidence": [f"{key}={value}" for key, value in list(values.items())[:5]],
@@ -376,6 +377,7 @@ def list_services(db: DbSession, *, q: str, protocol: str | None, port: int | No
             if needle and needle not in searchable.casefold():
                 continue
             rows.append({"asset_id": asset["id"], "asset_kind": asset["kind"], "asset_name": asset["name"],
+                         "run_id": observation.get("run_id"),
                          "aliases": asset["aliases"], "protocol": transport, "port": observation.get("port"),
                          "value": value, "status": observation["status"], "source": observation["source"],
                          "origin": observation["origin"], "probe_ids": observation["probe_ids"],
