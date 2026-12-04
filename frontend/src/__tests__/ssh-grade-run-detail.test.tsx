@@ -34,7 +34,7 @@ describe("SSH grade in scan details", () => {
     expect(within(table!).getByText("D", { selector: ".security-grade" })).toHaveClass("grade-d");
     expect(within(table!).getByRole("button", { name: /Grade/ })).toBeInTheDocument();
     expect(within(table!).getAllByRole("button", { name: "Filter" }).length).toBeGreaterThan(0);
-    expect(within(table!).getByText("195.221.22.131")).toBeInTheDocument();
-    expect(within(table!).getByText("No SSH service responded from this probe.")).toBeInTheDocument();
+    expect(within(table!).queryByText("195.221.22.131")).not.toBeInTheDocument();
+    expect(within(table!).queryByText("No SSH service responded from this probe.")).not.toBeInTheDocument();
   });
 });

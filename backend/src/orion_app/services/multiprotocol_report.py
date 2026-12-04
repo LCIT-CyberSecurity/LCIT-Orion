@@ -49,13 +49,10 @@ def _ipsec_section(snapshot: dict, observations: list[dict], status: str) -> str
     ports = ike.get("ports") or []
     versions = ike.get("versions") or []
     observed = [item for item in observations if item.get("status") == "observed"]
-    counts: dict[str, int] = {}
-    for item in observations:
-        key = str(item.get("status") or "unknown")
-        counts[key] = counts.get(key, 0) + 1
-    coverage = (f"{_result_state(observations, status)} {len(observations)} probe(s) recorded across {len(targets)} target(s); "
-                f"UDP {', '.join(map(str, ports)) or 'not recorded'}; IKE {', '.join(map(str, versions)) or 'not recorded'}. "
-                f"State: {status}. " + ", ".join(f"{key}: {value}" for key, value in sorted(counts.items())))
+    if not observed:
+        return ""
+    coverage = (f"{len(observed)} IKE response(s) across {len(targets)} configured target(s); "
+                f"UDP {', '.join(map(str, ports)) or 'not recorded'}; IKE {', '.join(map(str, versions)) or 'not recorded'}.")
     rows = []
     for item in observed:
         proposal = item.get("proposal") or {}
@@ -67,8 +64,6 @@ def _ipsec_section(snapshot: dict, observations: list[dict], status: str) -> str
     content = ('<p>Unauthenticated IKE discovery only. ESP/Child SA, authentication, PFS, and tunnel operation are not evaluated. '
                'An observed proposal is not an exhaustive proposal list.</p>' +
                _table(("Target", "UDP", "IKE", "Exchange", "Policy", "Encryption", "Key bits", "Integrity", "PRF", "DH group", "Policy checks"), rows))
-    if not observed:
-        content = '<p role="status" class="empty-state">No IKE response was observed. UDP silence and timeouts are inconclusive and do not establish that no VPN is present.</p>' + content
     return _section("control-ipsec", "IPsec / IKE", coverage, content)
 
 
@@ -81,11 +76,13 @@ def _ssh_section(snapshot: dict, observations: list[dict], status: str) -> str:
     ports = settings.get("ports") or [22]
     if settings.get("preset", "quick") == "quick":
         ports = ports[:1]
-    observations = observations or []
+    observations = [item for item in observations or [] if item.get("status") == "observed"]
+    if not observations:
+        return ""
     cap_note = f"Target cap: {max_targets}. " if len(targets) > max_targets else ""
     coverage = (f"{_result_state(observations, status)} {len(selected_targets)} target(s) selected; TCP {', '.join(map(str, ports))}; "
-                f"{len(observations)} SSH handshake observation(s) stored. State: {status}. {cap_note}"
-                "The audit is unauthenticated; it does not test credentials or prove service absence.")
+                f"{len(observations)} SSH handshake observation(s). {cap_note}"
+                "The audit is unauthenticated and does not test credentials.")
     rows = []
     for item in observations:
         algorithms = item.get("algorithms") or {}
@@ -93,8 +90,6 @@ def _ssh_section(snapshot: dict, observations: list[dict], status: str) -> str:
         rows.append((item.get("target"), item.get("port"), item.get("status"), evidence.get("security_grade"),
                      item.get("banner"), "; ".join(f"{key}: {', '.join(values)}" for key, values in sorted(algorithms.items()) if values)))
     content = _table(("Target", "TCP", "Probe", "Grade", "Banner", "Observed algorithms"), rows)
-    if not observations:
-        content = '<p role="status" class="empty-state">No SSH handshake observation was recorded within this scan’s configured coverage. This does not prove that SSH is absent outside that coverage.</p>' + content
     return _section("control-ssh", "SSH audit", coverage, content)
 
 
@@ -117,20 +112,21 @@ def _mail_section(config: dict, results: list[dict], status: str) -> str:
     return _section("control-mail", "DNS and mail security", summary, content)
 
 
-def _service_section(observations: list[dict], enabled: bool, status: str, nse_enabled: bool = False) -> str | None:
-    if not enabled:
+def _has_service_observation(item: dict) -> bool:
+    return (item.get("status") in {"observed", "probable"}
+            or bool(item.get("port_state") and item.get("port_state") != "not_tested")
+            or bool(item.get("script_id") or item.get("output") or item.get("data")))
+
+
+def _service_section(observations: list[dict], enabled: bool, status: str) -> str | None:
+    observations = [item for item in observations if _has_service_observation(item)]
+    if not enabled or not observations:
         return None
     rows = [(item.get("target"), item.get("port"), item.get("port_state") or item.get("discovery_port_state"),
-             item.get("service"), item.get("product"), item.get("version"), item.get("script_id"),
-             item.get("output") or item.get("data") or item.get("extra_info"), item.get("status"),
-             item.get("source"), item.get("observed_at"), item.get("confidence"), item.get("limitation") or item.get("coverage"))
+             item.get("service"), item.get("product"), item.get("version"), item.get("observed_at"),
+             item.get("confidence"), item.get("limitation") or item.get("coverage"))
             for item in observations]
-    note = ('Bounded Nmap inventory observations. No service or closed state is inferred from silence. '
-            + ("NSE allowlist executed: smb2-time, smb2-capabilities where an already verified SMB TCP port was available." if nse_enabled
-               else "NSE was not executed because it is disabled in this profile."))
-    content = f'<p>{_esc(note)}</p>' + _table(("Target", "TCP", "Port state", "Service", "Product", "Version", "NSE script", "NSE output / details", "Status", "Source", "Observed at", "Confidence", "Coverage / limits"), rows)
-    if not observations:
-        content = '<p role="status" class="empty-state">No service identification observation was recorded.</p>' + content
+    content = '<p>Omitted ports are unknown.</p>' + _table(("Target", "TCP", "Port state", "Service", "Product", "Version", "Observed at", "Confidence", "Coverage / limits"), rows)
     return _section("control-services", "Nmap port and service observations",
                     f"{_result_state(observations, status, response_status=None)} {len(observations)} observation(s) stored.", content)
 
@@ -151,6 +147,20 @@ def _navigation(links: list[tuple[str, str]]) -> str:
     return "".join(f'<a href="#{_esc(anchor)}">{_esc(label)}</a>' for anchor, label in links)
 
 
+def _report_filter() -> str:
+    return ('<label class="report-filter" style="display:block;max-width:1180px;margin:12px auto;padding:0 24px">Filter report '
+            '<input id="report-filter" type="search" placeholder="Search all report sections" '
+            'aria-label="Filter all report sections" style="display:block;width:100%;margin-top:6px;padding:10px"></label>')
+
+
+def _report_filter_script() -> str:
+    return ("<script>(function(){function init(){var input=document.getElementById('report-filter');if(!input)return;"
+            "input.addEventListener('input',function(){var q=input.value.trim().toLocaleLowerCase();"
+            "document.querySelectorAll('tbody tr').forEach(function(row){var match=!q||row.textContent.toLocaleLowerCase().includes(q);"
+            "row.hidden=!match;});"
+            "});}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();})();</script>")
+
+
 def _md_table(headers: tuple[str, ...], rows: list[tuple[Any, ...]]) -> str:
     def cell(value: Any) -> str:
         return html.escape(str(value if value not in (None, "") else "—"), quote=False).replace("|", "\\|").replace("\n", " ")
@@ -167,27 +177,29 @@ def _markdown_sections(snapshot: dict, outcome: dict, status: str) -> str:
         ike = config.get("ike") or {}
         observations = outcome.get("ipsec_observations") or []
         observed = [item for item in observations if item.get("status") == "observed"]
-        parts += ["## IPsec / IKE", "", f"{_result_state(observations, status)} {len(observations)} probes recorded across {len(config.get('targets') or [])} targets; UDP ports {ike.get('ports') or 'not recorded'}; scan state: {status}.", "",
+        if not observed:
+            observations = []
+        if observed:
+            parts += ["## IPsec / IKE", "", f"{len(observed)} IKE response(s) across {len(config.get('targets') or [])} configured targets; UDP ports {ike.get('ports') or 'not recorded'}.", "",
                   "Unauthenticated IKE discovery only. Silence and timeouts do not establish that no VPN is present. ESP/Child SA, authentication, PFS, and tunnel operation are not evaluated.", ""]
-        rows = [(item.get("target"), item.get("port"), item.get("status"), item.get("ike_version"), item.get("exchange"), item.get("verdict"), (item.get("proposal") or {}).get("encryption"), (item.get("proposal") or {}).get("integrity"), (item.get("proposal") or {}).get("dh_group")) for item in observed]
-        parts += (["No IKE response was observed; the probes are inconclusive.", ""] if not rows else [])
-        parts += [_md_table(("Target", "UDP", "Probe", "IKE", "Exchange", "Policy", "Encryption", "Integrity", "DH group"), rows), ""]
+            rows = [(item.get("target"), item.get("port"), item.get("status"), item.get("ike_version"), item.get("exchange"), item.get("verdict"), (item.get("proposal") or {}).get("encryption"), (item.get("proposal") or {}).get("integrity"), (item.get("proposal") or {}).get("dh_group")) for item in observed]
+            parts += [_md_table(("Target", "UDP", "Probe", "IKE", "Exchange", "Policy", "Encryption", "Integrity", "DH group"), rows), ""]
     if "ssh" in controls:
         config = snapshot.get("ssh") or {}
         settings = config.get("settings") or {}
-        observations = outcome.get("ssh_observations") or []
+        observations = [item for item in outcome.get("ssh_observations") or [] if item.get("status") == "observed"]
         targets = config.get("targets") or []
         cap = int(settings.get("max_targets", 256))
         ports = settings.get("ports") or [22]
         if settings.get("preset", "quick") == "quick":
             ports = ports[:1]
-        coverage = f"Selected targets: {min(len(targets), cap)} / {len(targets)}; TCP ports {ports}; {len(observations)} handshake observation(s); status: {status}."
-        if len(targets) > cap:
-            coverage += f" The configured target cap is {cap}; coverage is partial."
-        no_observations = " No SSH handshake observation was recorded." if not observations else ""
-        parts += ["## SSH", "", f"{_result_state(observations, status)} {coverage}{no_observations}",
-                  "SSH probing is unauthenticated and bounded by the configured target cap and timeout. No observation does not prove SSH is absent.", "",
-                  _md_table(("Target", "TCP", "Probe", "Grade", "Banner"), [(item.get("target"), item.get("port"), item.get("status"), (item.get("evidence") or {}).get("security_grade"), item.get("banner")) for item in observations]), ""]
+        if observations:
+            coverage = f"Selected targets: {min(len(targets), cap)} / {len(targets)}; TCP ports {ports}; {len(observations)} handshake observation(s)."
+            if len(targets) > cap:
+                coverage += f" The configured target cap is {cap}; coverage is partial."
+            parts += ["## SSH", "", coverage,
+                      "SSH probing is unauthenticated and bounded by the configured target cap and timeout.", "",
+                      _md_table(("Target", "TCP", "Probe", "Grade", "Banner"), [(item.get("target"), item.get("port"), item.get("status"), (item.get("evidence") or {}).get("security_grade"), item.get("banner")) for item in observations]), ""]
     mail = snapshot.get("mail_security") or {}
     if mail.get("enabled"):
         results = outcome.get("mail_security_results") or []
@@ -197,12 +209,11 @@ def _markdown_sections(snapshot: dict, outcome: dict, status: str) -> str:
     services = snapshot.get("service_identification") or {}
     service_observations = outcome.get("service_observations") or []
     if services.get("enabled") or service_observations:
-        observations = service_observations
-        nse_enabled = bool((services.get("nse") or {}).get("enabled"))
-        nse_note = "Allowlisted SMB inventory scripts ran only on previously verified open TCP 139/445 ports." if nse_enabled else "NSE was not executed because it is disabled in this profile."
-        parts += ["## Service and port observations", "", f"{_result_state(observations, status, response_status=None)} {len(observations)} observation(s) recorded; scan state: {status}. {nse_note} Missing ports are not assumed closed.", "",
-                  _md_table(("Target", "TCP", "Port state", "Service", "Product", "Version", "NSE script", "NSE output / details", "Status", "Source", "Observed at", "Confidence", "Coverage / limits"),
-                            [(item.get("target"), item.get("port"), item.get("port_state") or item.get("discovery_port_state"), item.get("service"), item.get("product"), item.get("version"), item.get("script_id"), item.get("output") or item.get("data") or item.get("extra_info"), item.get("status"), item.get("source"), item.get("observed_at"), item.get("confidence"), item.get("limitation") or item.get("coverage")) for item in observations]), ""]
+        observations = [item for item in service_observations if _has_service_observation(item)]
+        if observations:
+            parts += ["## Service and port observations", "", "Omitted ports are unknown.", "",
+                      _md_table(("Target", "TCP", "Port state", "Service", "Product", "Version", "Observed at", "Confidence", "Coverage / limits"),
+                                [(item.get("target"), item.get("port"), item.get("port_state") or item.get("discovery_port_state"), item.get("service"), item.get("product"), item.get("version"), item.get("observed_at"), item.get("confidence"), item.get("limitation") or item.get("coverage")) for item in observations]), ""]
     http_config = snapshot.get("http_fingerprinting") or {}
     if http_config.get("enabled"):
         observations = outcome.get("http_observations") or []
@@ -256,6 +267,10 @@ def _inject_html(path: Path, links: list[tuple[str, str]], sections: str) -> Non
         text = text.replace("</nav>", _navigation(links) + "</nav>", 1)
     if "</main>" not in text:
         raise ValueError(f"Cannot append multiprotocol sections to {path.name}: report main element is missing")
+    if 'id="report-filter"' not in text:
+        text = text.replace("<main", _report_filter() + "<main", 1)
+    if "report-filter'" not in text:
+        text = text.replace("</body>", _report_filter_script() + "</body>", 1)
     path.write_text(text.replace("</main>", sections + "</main>", 1), encoding="utf-8")
 
 
@@ -265,7 +280,7 @@ def _generic_html(title: str, links: list[tuple[str, str]], sections: str) -> st
             f'<meta name="referrer" content="no-referrer"><title>{_esc(title)}</title><style>'
             ':root{font-family:system-ui,sans-serif;color:#17212f;background:#f3f6fa}*{box-sizing:border-box}body{margin:0}header,main{max-width:1180px;margin:auto;padding:24px}header{background:#fff;border-bottom:1px solid #dce3ed}nav{display:flex;gap:10px;flex-wrap:wrap}nav a{padding:8px 12px;border:1px solid #dce3ed;border-radius:8px;color:#334; text-decoration:none}.panel{margin:18px 0;padding:22px;background:#fff;border:1px solid #dce3ed;border-radius:12px}.section-heading{margin-bottom:16px}.section-subtitle{color:#53657a;line-height:1.5}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:9px;border-bottom:1px solid #e6ebf1}th{background:#f7f9fc}.empty-state{padding:14px;background:#f8fafc;border:1px dashed #bac8d8;border-radius:8px}'
             '</style></head><body><header><p>Orion · LCIT Cybersecurity</p><h1>Multiprotocol security report</h1><nav aria-label="Control navigation">'
-            f'{nav}</nav></header><main>{sections}</main></body></html>')
+            f'{nav}</nav></header>{_report_filter()}<main>{sections}</main>{_report_filter_script()}</body></html>')
 
 
 def build_sections(snapshot: dict, outcome: dict) -> tuple[list[tuple[str, str]], str, str]:
@@ -276,19 +291,22 @@ def build_sections(snapshot: dict, outcome: dict) -> tuple[list[tuple[str, str]]
     if "tls" in controls:
         links.append(("endpoints", "TLS / PKI"))
     if "ipsec" in controls:
-        links.append(("control-ipsec", "IPsec / IKE"))
-        sections.append(_ipsec_section(snapshot, outcome.get("ipsec_observations") or [], status))
+        ipsec_section = _ipsec_section(snapshot, outcome.get("ipsec_observations") or [], status)
+        if ipsec_section:
+            links.append(("control-ipsec", "IPsec / IKE"))
+            sections.append(ipsec_section)
     if "ssh" in controls:
-        links.append(("control-ssh", "SSH"))
-        sections.append(_ssh_section(snapshot, outcome.get("ssh_observations") or [], status))
+        ssh_section = _ssh_section(snapshot, outcome.get("ssh_observations") or [], status)
+        if ssh_section:
+            links.append(("control-ssh", "SSH"))
+            sections.append(ssh_section)
     mail_config = snapshot.get("mail_security") or {}
     if mail_config.get("enabled"):
         links.append(("control-mail", "DNS / Mail"))
         sections.append(_mail_section(mail_config, outcome.get("mail_security_results") or [], status))
     service_config = snapshot.get("service_identification") or {}
     service_observations = outcome.get("service_observations") or []
-    service = _service_section(service_observations, bool(service_config.get("enabled") or service_observations), status,
-                               bool((service_config.get("nse") or {}).get("enabled")))
+    service = _service_section(service_observations, bool(service_config.get("enabled") or service_observations), status)
     if service:
         links.append(("control-services", "Services"))
         sections.append(service)

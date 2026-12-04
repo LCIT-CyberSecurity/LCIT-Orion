@@ -26,18 +26,12 @@ def test_combined_sections_keep_ipsec_ssh_and_mail_evidence_separate_and_truthfu
 
     links, sections, markdown = build_sections(snapshot, outcome)
 
-    assert [(anchor, label) for anchor, label in links] == [
-        ("control-ipsec", "IPsec / IKE"), ("control-ssh", "SSH"), ("control-mail", "DNS / Mail")
-    ]
-    assert "No IKE response was observed" in sections
-    assert "do not establish that no VPN is present" in sections
-    assert "2 target(s) selected" in sections
-    assert "Selected targets: 2 / 3" in markdown
-    assert "TCP 22" in sections
-    assert "No SSH handshake observation was recorded" in sections
+    assert [(anchor, label) for anchor, label in links] == [("control-mail", "DNS / Mail")]
+    assert "No IKE response was observed" not in sections
+    assert "No SSH handshake observation was recorded" not in sections
     assert "No mail security result was recorded" in sections
-    assert "No IKE response was observed" in markdown
-    assert "No SSH handshake observation" in markdown
+    assert "## IPsec / IKE" not in markdown
+    assert "## SSH" not in markdown
     assert "<script>" not in sections
 
 
@@ -53,7 +47,8 @@ def test_tls_primary_report_is_augmented_without_creating_a_second_html_report(t
     assert created == []
     assert updated.count("control-ssh") >= 2
     assert "href=\"#endpoints\"" in updated
-    assert "No SSH handshake observation was recorded" in updated
+    assert 'id="report-filter"' in updated
+    assert "No SSH handshake observation was recorded" not in updated
     assert list(tmp_path.glob("*.html")) == [main_report]
 
 
@@ -67,9 +62,9 @@ def test_non_tls_multi_scan_creates_a_single_primary_report_in_the_export_direct
     assert created == [str(report)]
     assert report.is_file()
     html = report.read_text(encoding="utf-8")
-    assert "IPsec / IKE" in html
-    assert "SSH audit" in html
-    assert "No IKE response was observed" in html
+    assert "IPsec / IKE" not in html
+    assert "SSH audit" not in html
+    assert 'id="report-filter"' in html
 
 
 def test_observed_protocol_results_have_distinct_evidence_and_partial_coverage():
@@ -110,6 +105,25 @@ def test_html_navigation_stays_inside_report_navigation_and_escapes_observation_
     assert '<a href="#control-ssh">SSH</a></nav>' in updated
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in updated
     assert "<script>alert(1)</script>" not in updated
+    assert "report-filter" in updated
+
+
+def test_service_report_omits_nse_details_and_unknown_only_rows():
+    snapshot = {"enabled_controls": ["services"], "service_identification": {"enabled": True}}
+    outcome = {"status": "completed", "service_observations": [
+        {"target": "192.0.2.1", "port": 22, "status": "timeout", "source": "worker"},
+        {"target": "192.0.2.1", "port": 443, "status": "observed", "port_state": "open", "service": "https",
+         "script_id": "ignored", "output": "ignored output", "source": "nmap"},
+    ]}
+    _, sections, markdown = build_sections(snapshot, outcome)
+    for report in (sections, markdown):
+        assert "NSE script" not in report
+        assert "NSE output / details" not in report
+        assert "Source" not in report
+        assert "Status" not in report
+        assert "Omitted ports are unknown." in report
+        assert "ignored output" not in report
+    assert "192.0.2.1" in sections and "192.0.2.1" in markdown
 
 
 def test_ipsec_detail_export_keeps_its_schema_in_a_non_tls_multiprotocol_run():
