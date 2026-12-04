@@ -288,7 +288,7 @@ export default function RunDetail() {
       {run.remote_probe_observations?.length ? <RemoteExposureMatrix tasks={run.remote_probe_observations} /> : null}
       <Card className="mb-6"><CardHeader><CardTitle>{t("run.controlNavigation" as never)}</CardTitle></CardHeader><CardContent className="flex flex-wrap gap-2">
         {enabledControls.has("tls") && <Button asChild variant="outline" size="sm"><a href="#run-tls">TLS / PKI</a></Button>}
-        {sshObservations.length > 0 && <Button asChild variant="outline" size="sm"><a href="#run-ssh">SSH</a></Button>}
+        {enabledControls.has("ssh") && <Button asChild variant="outline" size="sm"><a href="#run-ssh">SSH</a></Button>}
         {enabledControls.has("ipsec") && <Button asChild variant="outline" size="sm"><a href="#run-ipsec">IPsec / IKE</a></Button>}
         {mailEnabled && <Button asChild variant="outline" size="sm"><a href="#run-mail">{t("run.mailControl" as never)}</a></Button>}
         {(Boolean((snapshot.service_identification as { enabled?: boolean } | undefined)?.enabled) || coveragePlanned("service_identification")) && <Button asChild variant="outline" size="sm"><a href="#run-services">{t("run.serviceControl" as never)}</a></Button>}
@@ -354,7 +354,7 @@ export default function RunDetail() {
         </CardContent>
       </Card>}
       {enabledControls.has("ipsec") && <IpsecObservations id="run-ipsec" observations={ipsecObservations} />}
-      {enabledControls.has("ssh") && sshObservations.length > 0 && <Card id="run-ssh" className="mb-6"><CardHeader><CardTitle>SSH audit</CardTitle></CardHeader>
+      {enabledControls.has("ssh") && <Card id="run-ssh" className="mb-6"><CardHeader><CardTitle>SSH audit</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("ssh.gradeHint" as never)} {t("ssh.auditLimits" as never)}</p>
         {sshObservations.length ? <DataTable rows={sshObservations} rowKey={(r) => `${r.target}:${r.port}`} columns={[
           { key: "target", header: "Target", values: (r) => [r.target], render: (r) => r.target },
