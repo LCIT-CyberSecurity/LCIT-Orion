@@ -1,5 +1,5 @@
 import { ArrowLeft, Download, GitCompare, Search, Trash2, X, XCircle } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, downloadUrl } from "../api/client";
 import type { Comparison, Endpoint, Finding, FindingBrief, RemoteProbeRunTask, RunDetail as Detail, ServiceObservation, HttpObservation, UdpObservation, OsIdentificationObservation, QuicObservation, HostDiscoveryObservation, RunCoverageControl } from "../api/types";
@@ -9,6 +9,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { DataTable, type Column } from "../components/DataTable";
+import { Dialog } from "../components/ui/dialog";
 import { GroupedEndpoints } from "../components/GroupedEndpoints";
 import { GradeBadge } from "../components/GradeBadge";
 import { IpsecObservations } from "../components/IpsecObservations";
@@ -23,10 +24,10 @@ import { formatDate, formatDuration } from "../lib/utils";
 const SEVERITY_RANK: Record<string, number> = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
 const endpointLabel = (e: Endpoint) => `${e.hostname || e.ip_address}:${e.port}`;
 
-function endpointColumns(t: (key: never) => string): Column<Endpoint>[] {
+function endpointColumns(t: (key: never) => string, onSelect: (endpoint: Endpoint) => void): Column<Endpoint>[] {
   const tr = t as unknown as (k: string) => string;
   return [
-    { key: "endpoint", header: "Endpoint", values: (e) => [e.hostname || e.ip_address], sort: endpointLabel, render: (e) => <span className="row-link">{endpointLabel(e)}</span> },
+    { key: "endpoint", header: "Endpoint", values: (e) => [e.hostname || e.ip_address], sort: endpointLabel, render: (e) => <button type="button" className="row-link" onClick={() => onSelect(e)}>{endpointLabel(e)}</button> },
     { key: "tags", header: tr("col.tags"), values: (e) => e.tags ?? [], render: (e) => (e.tags?.length ? <TagList tags={e.tags} /> : "—") },
     { key: "crypto", header: tr("run.cryptoGrade"), values: (e) => [e.crypto_grade ?? "NOT_EVALUATED"], sort: (e) => gradeRank(e.crypto_grade), render: (e) => <GradeBadge grade={e.crypto_grade} title={tr("run.cryptoGrade")} /> },
     { key: "exposure", header: tr("exposure.state"), values: (e) => [e.exposure?.state ?? "unknown"], render: (e) => <span className="text-xs" title={[e.exposure?.source, e.exposure?.evidence_method, e.exposure?.justification].filter(Boolean).join(" · ")}>{tr(`exposure.${e.exposure?.state ?? "unknown"}`)}{e.exposure?.validated ? ` · ${tr("exposure.validated")}` : ""}</span> },
@@ -35,6 +36,52 @@ function endpointColumns(t: (key: never) => string): Column<Endpoint>[] {
     { key: "cert", header: tr("run.certificate"), values: (e) => [e.grade === "T" || e.grade === "M" ? e.grade : e.certificate.trust_classification ?? "NOT_TESTED", String(e.certificate.subject ?? "")], sort: (e) => String(e.certificate.valid_until ?? ""),
       render: (e) => <div className="space-y-1"><div className="flex items-center gap-2">{(e.grade === "T" || e.grade === "M") && <GradeBadge grade={e.grade} title={`${tr("run.pkiStatus")}: ${tr(`pki.${e.pki_status ?? "NOT_TESTED"}` as never)}${e.pki_issues?.length ? ` · ${e.pki_issues.join(", ")}` : ""}`} />}<span className="text-xs">{tr(`pki.${e.pki_status ?? e.certificate.trust_classification ?? "NOT_TESTED"}` as never)}</span></div><span className="text-xs">{String(e.certificate.subject ?? "—")}<br /><span className="text-muted">{String(e.certificate.valid_until ?? "")}</span></span></div> },
   ];
+}
+
+function endpointMatches(endpoint: Endpoint, target: string | undefined, address?: string) {
+  const names = [endpoint.hostname, endpoint.ip_address].filter(Boolean).map((value) => value.toLocaleLowerCase());
+  return [target, address].some((value) => !!value && names.includes(value.toLocaleLowerCase()));
+}
+
+function EndpointDetails({ run, endpoint, onClose }: { run: Detail; endpoint: Endpoint; onClose: () => void }) {
+  const { t } = useI18n();
+  const services = (run.service_observations ?? []).filter((row) => endpointMatches(endpoint, row.target, row.address) || (row.scope_targets ?? []).some((target) => endpointMatches(endpoint, target)));
+  const ssh = (run.ssh_observations ?? []).filter((row) => endpointMatches(endpoint, row.target));
+  const ipsec = (run.ipsec_observations ?? []).filter((row) => endpointMatches(endpoint, row.target));
+  const quic = (run.quic_observations ?? []).filter((row) => endpointMatches(endpoint, row.target));
+  const findings = run.findings.filter((finding) => finding.affected_endpoint_ids.includes(endpoint.endpoint_id));
+  return <Dialog open onOpenChange={(open) => !open && onClose()} title={endpointLabel(endpoint)} wide>
+    <div className="max-h-[70vh] space-y-5 overflow-y-auto pr-1">
+      <section><h3 className="mb-2 text-sm font-semibold">TLS / {t("run.certificate")}</h3>
+        <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
+          <dt className="text-muted">{t("run.cryptoGrade")}</dt><dd><GradeBadge grade={endpoint.crypto_grade} title={t("run.cryptoGrade")} />{endpoint.grade === "T" || endpoint.grade === "M" ? ` · ${endpoint.grade}` : ""}</dd>
+          <dt className="text-muted">{t("col.status")}</dt><dd>{endpoint.compliance_status || "—"}</dd>
+          <dt className="text-muted">TLS</dt><dd>{endpoint.tls_versions.join(", ") || "—"}</dd>
+          {Object.entries(endpoint.certificate).map(([key, value]) => <Fragment key={key}><dt className="break-words text-muted">{key.replaceAll("_", " ")}</dt><dd className="break-words">{Array.isArray(value) ? value.map((item) => typeof item === "object" ? JSON.stringify(item) : String(item)).join(", ") : value && typeof value === "object" ? JSON.stringify(value) : String(value ?? "—")}</dd></Fragment>)}
+          {!!endpoint.pki_status && <><dt className="text-muted">{t("run.pkiStatus")}</dt><dd>{t(`pki.${endpoint.pki_status}` as never)}</dd></>}
+          {!!endpoint.pki_issues?.length && <><dt className="text-muted">{t("run.pkiStatus")}</dt><dd>{endpoint.pki_issues.join(" · ")}</dd></>}
+        </dl>
+        {!!endpoint.tls_checks?.length && <div className="mt-3"><h4 className="mb-2 text-xs font-semibold">{t("run.tlsChecks")}</h4><DataTable rows={endpoint.tls_checks} rowKey={(check) => check.check_id} columns={[
+          { key: "check", header: t("run.tlsCheck"), values: (check) => [check.check_id], render: (check) => t(`tls.check.${check.check_id}` as never) },
+          { key: "status", header: t("col.status"), values: (check) => [check.status], render: (check) => <Badge tone={TLS_STATUS_TONE[check.status] ?? "neutral"}>{check.status}</Badge> },
+          { key: "message", header: t("run.tlsResult"), values: (check) => [check.message], render: (check) => <span className="text-xs">{check.message || "—"}</span> },
+        ]} /></div>}
+      </section>
+      {run.control_type !== "ipsec" && <PkiTrust endpoints={[endpoint]} stores={run.trust_stores ?? []} />}
+      {findings.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">{t("run.findings")}</h3><ul className="space-y-2 text-sm">{findings.map((finding) => <li key={finding.finding_id}><strong>{finding.severity} · {finding.title}</strong><p className="text-xs text-muted">{finding.evidence}</p></li>)}</ul></section>}
+      <section><h3 className="mb-2 text-sm font-semibold">Ports / services</h3>
+        {services.length ? <DataTable rows={services} rowKey={(row) => `${row.target}:${row.port ?? "none"}`} columns={[
+          { key: "port", header: "TCP", values: (row) => [String(row.port ?? "")], render: (row) => row.port ?? "—" },
+          { key: "service", header: t("service.name" as never), values: (row) => [row.service, row.product, row.version], render: (row) => [row.service, row.product, row.version].filter(Boolean).join(" · ") || "—" },
+          { key: "status", header: t("col.status"), values: (row) => [row.status], render: (row) => row.status },
+          { key: "confidence", header: t("service.confidence" as never), values: (row) => [String(row.confidence)], render: (row) => `${Math.round(row.confidence * 100)}%` },
+        ]} /> : <p className="text-sm text-muted">—</p>}
+      </section>
+      {ssh.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">SSH</h3><div className="space-y-2 text-xs">{ssh.map((row) => <p key={`${row.target}:${row.port}`}>TCP {row.port} · {row.status} · {row.banner || "—"}<br />{Object.entries(row.algorithms).flatMap(([kind, values]) => values.map((value) => `${kind}: ${value}`)).join(" · ") || "—"}<br />{Object.entries(row.fingerprints).map(([key, value]) => `${key}: ${String(value)}`).join(" · ") || "—"}</p>)}</div></section>}
+      {ipsec.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">IPsec / IKE</h3><div className="space-y-2 text-xs">{ipsec.map((row) => <p key={`${row.target}:${row.port}:${row.ike_version}`}>UDP {row.port} · {row.status} · {row.ike_version || "—"} · {row.verdict} · {Object.entries(row.proposal).map(([key, value]) => `${key}: ${value}`).join(" · ") || "—"}</p>)}</div></section>}
+      {quic.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">QUIC</h3><div className="space-y-2 text-xs">{quic.map((row) => <p key={`${row.target}:${row.port}`}>UDP {row.port ?? "—"} · {row.status} · {row.quic_version ?? "—"} · {row.tls_version ?? "—"}</p>)}</div></section>}
+    </div>
+  </Dialog>;
 }
 
 const GRADE_ORDER = ["A+", "A", "B", "C", "D", "E", "F"];
@@ -113,6 +160,7 @@ export default function RunDetail() {
   // (link, new tab) has no previous entry in the application, so it goes to the scan history instead of leaving it.
   const goBack = () => (location.key === "default" ? navigate("/scans?tab=history") : navigate(-1));
   const [byHost, setByHost] = useState(false);
+  const [selectedEndpoint, setSelectedEndpoint] = useState<Endpoint | null>(null);
   const [resultSearch, setResultSearch] = useState("");
   const [params] = useSearchParams();
   const withRun = params.get("compare") ?? undefined;   // set by the dashboard evolution card: compare with that scan instead of the previous one
@@ -265,8 +313,9 @@ export default function RunDetail() {
             <button type="button" aria-pressed={!byHost} className={!byHost ? "active" : ""} onClick={() => setByHost(false)}>{t("run.allEndpoints")}</button>
           </div>
         </CardHeader>
-        {endpoints.length ? (byHost ? <GroupedEndpoints rows={endpoints} columns={endpointColumns(t as never)} /> : <DataTable rows={endpoints} rowKey={(e) => e.endpoint_id} columns={endpointColumns(t as never)} />) : <Empty>—</Empty>}
+        {endpoints.length ? (byHost ? <GroupedEndpoints rows={endpoints} columns={endpointColumns(t as never, setSelectedEndpoint)} /> : <DataTable rows={endpoints} rowKey={(e) => e.endpoint_id} columns={endpointColumns(t as never, setSelectedEndpoint)} />) : <Empty>—</Empty>}
       </Card>}
+      {selectedEndpoint && <EndpointDetails run={run} endpoint={selectedEndpoint} onClose={() => setSelectedEndpoint(null)} />}
       {run.control_type !== "ipsec" && <PkiTrust endpoints={endpoints} stores={run.trust_stores ?? []} />}
       {run.control_type !== "ipsec" && tlsCheckRows.length > 0 && (
         <Card className="mb-6"><CardHeader><CardTitle>{t("run.tlsChecks")}</CardTitle></CardHeader>
