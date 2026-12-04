@@ -228,7 +228,7 @@ def collect_scan_results(scanner, args, results, findings, fqdn_cache, cancel_ev
                 )
 
             if args.tls_checks:
-                # Complementary checks only enrich the endpoint; they never change rows, compliance or grades.
+                # Store complementary observations separately; a failed identity check is also surfaced as a PKI finding and non-compliant status.
                 args.tls_check_results[endpoint_id] = run_complementary_checks(
                     args.tls_checks,
                     host,
