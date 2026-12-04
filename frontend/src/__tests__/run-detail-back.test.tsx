@@ -41,19 +41,49 @@ describe("scan detail back button (LST-32)", () => {
     expect(await screen.findByTestId("where")).toHaveTextContent("/scans?tab=history");
   });
 
-  it("shows clear empty states when a multi-control scan has no IKE or SSH response", async () => {
+  it("hides empty IKE and SSH sections and their navigation when probes are silent", async () => {
     vi.mocked(api).mockResolvedValueOnce({
       ...run,
       control_type: "multi",
-      ipsec_observations: [{ target: "192.0.2.10", port: 500, status: "timeout", ike_version: "", exchange: "", proposal: {}, verdict: "indeterminate", evidence: {} }],
-      ssh_observations: [],
+      ipsec_observations: [
+        { target: "192.0.2.10", port: 500, status: "timeout", ike_version: "", exchange: "", proposal: {}, verdict: "indeterminate", evidence: {} },
+        { target: "192.0.2.12", port: 500, status: "error", ike_version: "", exchange: "", proposal: {}, verdict: "indeterminate", evidence: { error: "probe failure" } },
+      ],
+      ssh_observations: [{ target: "192.0.2.11", port: 22, status: "error", verdict: "indeterminate", banner: "", algorithms: {}, host_keys: [], fingerprints: {}, evidence: { error: "probe failure" } }],
     } as never);
     openRun(["/scans/r1"]);
 
-    expect(await screen.findByText(/No IKE response was received during discovery/i)).toBeInTheDocument();
-    expect(screen.getByText(/1 silent or indeterminate probe results are retained/i)).toBeInTheDocument();
-    expect(screen.getByText(/No SSH handshake observation was recorded/i)).toBeInTheDocument();
+    expect(await screen.findByText("home scan")).toBeInTheDocument();
+    expect(screen.queryByText(/No IKE response was received during discovery/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No SSH handshake observation was recorded/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "IPsec / IKE" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "SSH" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Endpoints" })).not.toBeInTheDocument();
     expect(screen.queryByText("192.0.2.10")).not.toBeInTheDocument();
+    expect(screen.queryByText("192.0.2.11")).not.toBeInTheDocument();
+    expect(screen.queryByText("192.0.2.12")).not.toBeInTheDocument();
+  });
+
+  it("hides planned coverage rows without any persisted observation", async () => {
+    vi.mocked(api).mockResolvedValueOnce({
+      ...run,
+      coverage_summary: {
+        available: true, as_of: null, run_status: "completed", planned_controls: ["ipsec", "ssh"], disabled_controls: [], items_truncated: false, limitation: "",
+        totals: { planned: 4, observed: 1, indeterminate: 0, not_observed: 0, pending: 3 },
+        items: [
+          { target: "192.168.1.99", control: "ipsec", state: "planned", observation_count: 0, reason: "The run has not persisted an observation for this target/control yet." },
+          { target: "192.168.1.0", control: "ssh", state: "planned", observation_count: 0, reason: "The run has not persisted an observation for this target/control yet." },
+          { target: "192.168.1.1", control: "ssh", state: "planned", observation_count: 0, reason: "The run has not persisted an observation for this target/control yet." },
+          { target: "192.168.1.8", control: "ssh", state: "observed", observation_count: 1, reason: "Observed SSH handshake." },
+        ],
+      },
+    } as never);
+    openRun(["/scans/r1"]);
+
+    expect(await screen.findByText("192.168.1.8")).toBeInTheDocument();
+    expect(screen.queryByText("192.168.1.99")).not.toBeInTheDocument();
+    expect(screen.queryByText("192.168.1.0")).not.toBeInTheDocument();
+    expect(screen.queryByText("192.168.1.1")).not.toBeInTheDocument();
   });
 
   it("shows a real SSH response and hides silent or no-service probe rows", async () => {
@@ -71,11 +101,12 @@ describe("scan detail back button (LST-32)", () => {
 
     expect(await screen.findByText("192.168.1.8")).toBeInTheDocument();
     expect(screen.getByText("SSH-2.0-OpenSSH_test")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "SSH" })).toHaveAttribute("href", "#run-ssh");
     expect(screen.queryByText("192.0.2.10")).not.toBeInTheDocument();
     expect(screen.queryByText("192.0.2.11")).not.toBeInTheDocument();
   });
 
-  it("opens endpoint TLS, PKI and observed port services from the endpoint link", async () => {
+  it("opens a full endpoint page with TLS, PKI and observed port services", async () => {
     vi.mocked(api).mockResolvedValueOnce({
       ...run,
       endpoints: [{
@@ -85,23 +116,52 @@ describe("scan detail back button (LST-32)", () => {
         certificate: { subject: "CN=orion.test", trust_classification: "PRIVATE_TRUSTED" },
         errors: [], untested_checks: [], tls_checks: [],
       }],
-      service_observations: [{ target: "192.168.1.8", address: "192.168.1.8", port: 22, transport: "tcp", port_state: "open", service: "ssh", product: "OpenSSH", version: "test", confidence: 1, status: "observed", source: "scan" }],
+      service_observations: [
+        { target: "192.168.1.8", address: "192.168.1.8", port: 22, transport: "tcp", port_state: "open", service: "ssh", product: "OpenSSH", version: "test", confidence: 1, status: "observed", source: "scan" },
+        { target: "192.168.1.8", address: "192.168.1.8", port: 8080, transport: "tcp", port_state: "open", service: "http-proxy", product: "Example", version: "1", confidence: 0.4, status: "indeterminate", source: "nmap" },
+      ],
       udp_observations: [{ target: "192.168.1.8", address: "192.168.1.8", port: 53, transport: "udp", service: "domain", state: "open", response_kind: "response", method: "version", confidence: 1, status: "observed", source: "scan", probe_location: "sandbox", observed_at: "2026-12-04T10:00:00Z", scope: "target", zones: [], limitation: "" }],
       ssh_observations: [], ipsec_observations: [], quic_observations: [], findings: [],
     } as never);
     openRun(["/scans/r1"]);
+    expect(await screen.findByRole("link", { name: "Endpoints" })).toHaveAttribute("href", "#run-tls");
+    fireEvent.click(await screen.findByRole("button", { name: "By host" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show the endpoints of this host" }));
     fireEvent.click(await screen.findByRole("button", { name: "orion.test:443" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("TLS 1.3");
-    expect(dialog).toHaveTextContent("CN=orion.test");
-    expect(dialog).toHaveTextContent("PRIVATE_TRUSTED");
-    expect(dialog).toHaveTextContent("OpenSSH");
-    expect(dialog).toHaveTextContent("22");
-    expect(dialog).toHaveTextContent("open");
-    expect(dialog).toHaveTextContent("53");
+    expect(await screen.findByRole("heading", { name: "orion.test:443" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.body).toHaveTextContent("TLS 1.3");
+    expect(document.body).toHaveTextContent("CN=orion.test");
+    expect(document.body).toHaveTextContent("PRIVATE_TRUSTED");
+    expect(document.body).toHaveTextContent("OpenSSH");
+    expect(document.body).toHaveTextContent("22");
+    expect(document.body).toHaveTextContent("open");
+    expect(document.body).toHaveTextContent("53");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByText("home scan")).toBeInTheDocument();
   });
 
-  it("offers direct links to each enabled control and the DNS discovery page", async () => {
+  it("lists observed SSH/service ports as access points even without TLS endpoints", async () => {
+    vi.mocked(api).mockResolvedValueOnce({
+      ...run,
+      control_type: "multi",
+      config_snapshot: { enabled_controls: ["ssh"] },
+      service_observations: [
+        { target: "192.168.1.8", address: "192.168.1.8", port: 22, transport: "tcp", port_state: "open", service: "ssh", product: "OpenSSH", version: "test", confidence: 1, status: "observed", source: "scan" },
+        { target: "192.168.1.8", address: "192.168.1.8", port: 8080, transport: "tcp", port_state: "open", service: "http-proxy", product: "Example", version: "1", confidence: 0.4, status: "indeterminate", source: "nmap" },
+      ],
+      ssh_observations: [{ target: "192.168.1.8", port: 22, status: "observed", verdict: "indeterminate", banner: "SSH-2.0-OpenSSH_test", algorithms: {}, host_keys: [], fingerprints: {}, evidence: {} }],
+    } as never);
+    openRun(["/scans/r1"]);
+
+    fireEvent.click(await screen.findByRole("button", { name: "192.168.1.8:22" }));
+    expect(await screen.findByRole("heading", { name: "192.168.1.8:22" })).toBeInTheDocument();
+    expect(document.body).toHaveTextContent("SSH-2.0-OpenSSH_test");
+    expect(document.body).toHaveTextContent("OpenSSH");
+    expect(document.body).toHaveTextContent("8080");
+  });
+
+  it("omits navigation links for controls with no report rows", async () => {
     vi.mocked(api).mockResolvedValueOnce({
       ...run,
       control_type: "multi",
@@ -113,11 +173,10 @@ describe("scan detail back button (LST-32)", () => {
     } as never);
     openRun(["/scans/r1"]);
 
-    const tls = await screen.findByRole("link", { name: "TLS / PKI" });
-    expect(tls).toHaveAttribute("href", "#run-tls");
-    expect(screen.getByRole("link", { name: "SSH" })).toHaveAttribute("href", "#run-ssh");
-    expect(screen.getByRole("link", { name: "IPsec / IKE" })).toHaveAttribute("href", "#run-ipsec");
-    expect(screen.getByRole("link", { name: "Mail security" })).toHaveAttribute("href", "#run-mail");
+    expect(await screen.findByRole("link", { name: "Mail security" })).toHaveAttribute("href", "#run-mail");
+    expect(screen.queryByRole("link", { name: "Endpoints" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "SSH" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "IPsec / IKE" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "DNS discovery" })).toHaveAttribute("href", "/targets?tab=dns");
     expect(screen.getByText("No mail security results were recorded for this scan.")).toBeInTheDocument();
   });
