@@ -46,6 +46,9 @@ function endpointMatches(endpoint: Endpoint, target: string | undefined, address
 function EndpointDetails({ run, endpoint, onClose }: { run: Detail; endpoint: Endpoint; onClose: () => void }) {
   const { t } = useI18n();
   const services = (run.service_observations ?? []).filter((row) => endpointMatches(endpoint, row.target, row.address) || (row.scope_targets ?? []).some((target) => endpointMatches(endpoint, target)));
+  const udp = (run.udp_observations ?? []).filter((row) => endpointMatches(endpoint, row.target, row.address));
+  const http = (run.http_observations ?? []).filter((row) => endpointMatches(endpoint, row.target, row.address));
+  const os = (run.os_identification_observations ?? []).filter((row) => endpointMatches(endpoint, row.target, row.address));
   const ssh = (run.ssh_observations ?? []).filter((row) => endpointMatches(endpoint, row.target));
   const ipsec = (run.ipsec_observations ?? []).filter((row) => endpointMatches(endpoint, row.target));
   const quic = (run.quic_observations ?? []).filter((row) => endpointMatches(endpoint, row.target));
@@ -71,12 +74,20 @@ function EndpointDetails({ run, endpoint, onClose }: { run: Detail; endpoint: En
       {findings.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">{t("run.findings")}</h3><ul className="space-y-2 text-sm">{findings.map((finding) => <li key={finding.finding_id}><strong>{finding.severity} · {finding.title}</strong><p className="text-xs text-muted">{finding.evidence}</p></li>)}</ul></section>}
       <section><h3 className="mb-2 text-sm font-semibold">Ports / services</h3>
         {services.length ? <DataTable rows={services} rowKey={(row) => `${row.target}:${row.port ?? "none"}`} columns={[
-          { key: "port", header: "TCP", values: (row) => [String(row.port ?? "")], render: (row) => row.port ?? "—" },
-          { key: "service", header: t("service.name" as never), values: (row) => [row.service, row.product, row.version], render: (row) => [row.service, row.product, row.version].filter(Boolean).join(" · ") || "—" },
+          { key: "port", header: "TCP port / state", values: (row) => [String(row.port ?? ""), row.port_state ?? ""], render: (row) => <>{row.port ?? "—"} · {row.port_state ?? row.status}</> },
+          { key: "service", header: t("service.name" as never), values: (row) => [row.service, row.product, row.version, row.script_id ?? ""], render: (row) => <span>{[row.service, row.product, row.version].filter(Boolean).join(" · ") || "—"}{row.script_id && <small className="block text-muted">{row.script_id}</small>}{row.output && <small className="block whitespace-pre-wrap text-muted">{row.output}</small>}</span> },
           { key: "status", header: t("col.status"), values: (row) => [row.status], render: (row) => row.status },
           { key: "confidence", header: t("service.confidence" as never), values: (row) => [String(row.confidence)], render: (row) => `${Math.round(row.confidence * 100)}%` },
         ]} /> : <p className="text-sm text-muted">—</p>}
       </section>
+      {udp.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">UDP ports</h3><DataTable rows={udp} rowKey={(row) => `${row.target}:${row.port ?? "none"}`} columns={[
+        { key: "port", header: "UDP port", values: (row) => [String(row.port ?? "")], render: (row) => row.port ?? "—" },
+        { key: "service", header: t("service.name" as never), values: (row) => [row.service ?? ""], render: (row) => row.service ?? "—" },
+        { key: "state", header: t("col.status"), values: (row) => [row.state, row.status], render: (row) => `${row.state} · ${row.status}` },
+        { key: "method", header: "Method", values: (row) => [row.method], render: (row) => row.method },
+      ]} /></section>}
+      {http.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">HTTP observations</h3><div className="space-y-2 text-xs">{http.map((row) => <p key={`${row.target}:${row.port}:${row.scheme}`}>{row.scheme ?? "HTTP"} {row.port ?? "—"} · {row.status} · {row.status_code ?? "—"} · {row.technology_hints.map((hint) => hint.name).join(", ") || "—"}</p>)}</div></section>}
+      {os.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">OS identification</h3><div className="space-y-2 text-xs">{os.map((row) => <p key={`${row.target}:${row.technique}`}>{[row.family, row.product, row.version].filter(Boolean).join(" ") || "—"} · {row.status} · {row.technique ?? "—"}</p>)}</div></section>}
       {ssh.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">SSH</h3><div className="space-y-2 text-xs">{ssh.map((row) => <p key={`${row.target}:${row.port}`}>TCP {row.port} · {row.status} · {row.banner || "—"}<br />{Object.entries(row.algorithms).flatMap(([kind, values]) => values.map((value) => `${kind}: ${value}`)).join(" · ") || "—"}<br />{Object.entries(row.fingerprints).map(([key, value]) => `${key}: ${String(value)}`).join(" · ") || "—"}</p>)}</div></section>}
       {ipsec.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">IPsec / IKE</h3><div className="space-y-2 text-xs">{ipsec.map((row) => <p key={`${row.target}:${row.port}:${row.ike_version}`}>UDP {row.port} · {row.status} · {row.ike_version || "—"} · {row.verdict} · {Object.entries(row.proposal).map(([key, value]) => `${key}: ${value}`).join(" · ") || "—"}</p>)}</div></section>}
       {quic.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">QUIC</h3><div className="space-y-2 text-xs">{quic.map((row) => <p key={`${row.target}:${row.port}`}>UDP {row.port ?? "—"} · {row.status} · {row.quic_version ?? "—"} · {row.tls_version ?? "—"}</p>)}</div></section>}
