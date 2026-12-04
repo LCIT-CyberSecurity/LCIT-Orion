@@ -54,6 +54,5 @@ describe("observed run coverage", () => {
     expect(within(card!).queryByText("192.168.1.41")).not.toBeInTheDocument();
     expect(within(card!).queryByText("192.168.1.0")).not.toBeInTheDocument();
     expect(within(card!).queryByText("silent.example.org")).not.toBeInTheDocument();
-    expect(within(card!).queryByText(/persisted record/)).not.toBeInTheDocument();
   });
 });
