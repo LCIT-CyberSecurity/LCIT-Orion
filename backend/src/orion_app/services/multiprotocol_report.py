@@ -194,7 +194,7 @@ def _markdown_sections(snapshot: dict, outcome: dict, status: str) -> str:
         if settings.get("preset", "quick") == "quick":
             ports = ports[:1]
         if observations:
-            coverage = f"Selected targets: {min(len(targets), cap)} / {len(targets)}; TCP ports {ports}; {len(observations)} handshake observation(s)."
+            coverage = f"{_result_state(observations, status)} Selected targets: {min(len(targets), cap)} / {len(targets)}; TCP ports {ports}; {len(observations)} handshake observation(s)."
             if len(targets) > cap:
                 coverage += f" The configured target cap is {cap}; coverage is partial."
             parts += ["## SSH", "", coverage,
