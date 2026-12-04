@@ -73,7 +73,7 @@ def compare(kind_a, name_a, kind_b, name_b, label):
             new_mismatch = [row for row in new_rows if row.get("Finding ID") == "CERTIFICATE_NAME_MISMATCH"]
             old_core = [row for row in old_rows if row.get("Finding ID") != "CERTIFICATE_NAME_MISMATCH"]
             new_core = [row for row in new_rows if row.get("Finding ID") != "CERTIFICATE_NAME_MISMATCH"]
-            ports = set(re.findall(r":(\\d+)/tcp", new_mismatch[0].get("Affected Endpoints", ""))) if len(new_mismatch) == 1 else set()
+            ports = set(re.findall(r":(\d+)/tcp", new_mismatch[0].get("Affected Endpoints", ""))) if len(new_mismatch) == 1 else set()
             expected_identity = (
                 not old_mismatch and len(new_mismatch) == 1
                 and new_mismatch[0].get("Severity") == "high"
