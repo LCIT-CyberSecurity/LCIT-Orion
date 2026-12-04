@@ -45,7 +45,7 @@ def test_tls_primary_report_is_augmented_without_creating_a_second_html_report(t
 
     updated = main_report.read_text(encoding="utf-8")
     assert created == []
-    assert updated.count("control-ssh") >= 2
+    assert "control-ssh" not in updated
     assert "href=\"#endpoints\"" in updated
     assert 'id="report-filter"' in updated
     assert "No SSH handshake observation was recorded" not in updated
