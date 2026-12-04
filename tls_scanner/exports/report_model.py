@@ -616,7 +616,8 @@ def build_report_model(
         pki_status = grade_assessment.get("pki_status", "NOT_TESTED")
         pki_issues = tuple(grade_assessment.get("pki_issues", ()))
         grade_version = grade_assessment.get("grade_version", "legacy")
-        # Complementary identity results stay in tls_checks; they do not alter legacy compliance.
+        if "NAME_MISMATCH" in pki_issues:
+            compliance = "non_compliant"
         supported_versions = sorted(
             {normalize_tls_version(row_value(row, row_indexes(row, job.crypto), "tls")) for row in endpoint_rows}
         )
@@ -629,6 +630,11 @@ def build_report_model(
         certificate = build_certificate(first, indexes, job.certificate_expires_within_days, trust_result, revocation_result)
         cipher_suites = []
         endpoint_finding_ids: set[str] = set()
+        if "NAME_MISMATCH" in pki_issues:
+            identity = next((item for item in job.tls_check_results.get(endpoint_id, ()) if item.check_id == "hostname_san" and item.status == "FAIL"), None)
+            evidence = "; ".join(identity.evidence) if identity else "Requested identity did not match the certificate SAN."
+            endpoint_finding_ids.add("CERTIFICATE_NAME_MISMATCH")
+            add_finding(grouped_findings, occurrences, "CERTIFICATE_NAME_MISMATCH", endpoint_id, evidence, "KO", policy_ids, scan_timestamp)
         untested_checks = ["Hostname validation", "SAN validation"]
         if any(item.check_id == "hostname_san" and item.status in ("PASS", "FAIL") for item in job.tls_check_results.get(endpoint_id, ())):
             untested_checks = []  # the complementary identity check established the verdict for the name and the SAN
