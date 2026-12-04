@@ -113,7 +113,7 @@ def test_report_formats_escape_html_and_preserve_markdown_table(tmp_path) -> Non
     assert "Severity (intrinsic → contextual)" in html
     assert "<details><summary>Evidence</summary>" in html
     assert "<th>Source</th>" not in html
-    assert "monitor" in html and "line 1 | line 2" not in html
+    assert "monitor" in html and "<dd>line 1 | line 2</dd>" in html
 
     markdown_path = tmp_path / "report.md"
     markdown_path.write_text("# Report\n", encoding="utf-8")
