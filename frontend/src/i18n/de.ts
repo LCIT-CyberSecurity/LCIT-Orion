@@ -499,7 +499,7 @@ export const de: Messages = {
   "nse.output": "NSE-Beobachtung",
   "nse.portState": "Nmap-Portstatus",
   "service.results": "Nmap-Port- und Dienstbeobachtungen",
-  "service.resultsHint": "Portstatus sind tatsächliche Beobachtungen. Dienst-Banner sind informativ und beeinflussen keine TLS-Bewertungen.",
+  "service.resultsHint": "Nicht aufgeführte Ports sind unbekannt.",
   "httpFingerprinting.title": "HTTP-Anwendungsbeobachtungen",
   "httpFingerprinting.enable": "Header bereits verifizierter HTTP-Dienste beobachten",
   "httpFingerprinting.maxTargets": "Maximale Ziele (128)",

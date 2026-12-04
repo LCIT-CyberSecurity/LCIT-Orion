@@ -490,7 +490,7 @@ export const en = {
   "service.parallelism": "Maximum parallelism (10)",
   "service.profileHint": "Nmap -sV without arbitrary NSE scripts. Products and versions are observations, with no TLS verdict or CVE inference.",
   "service.results": "Nmap port and service observations",
-  "service.resultsHint": "Port states are actual observations. Service banners are informational and do not affect TLS grades.",
+  "service.resultsHint": "Omitted ports are unknown.",
   "httpFingerprinting.title": "HTTP application observations",
   "httpFingerprinting.enable": "Observe headers on already verified HTTP services",
   "httpFingerprinting.maxTargets": "Maximum targets (128)",

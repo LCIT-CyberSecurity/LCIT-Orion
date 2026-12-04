@@ -88,12 +88,22 @@ def append_html(path: Path, rows: list[dict[str, Any]]) -> None:
     if not rows:
         return
     content = path.read_text(encoding="utf-8")
-    body = "".join("<tr>" + "".join(f"<td>{html.escape(str(row[key]))}</td>" for key in
-                ("endpoint", "finding", "intrinsic_severity", "contextual_severity", "exposure", "source", "method", "justification", "confidence")) + "</tr>" for row in rows)
+    body = "".join(
+        "<tr>"
+        f"<td>{html.escape(str(row['endpoint']))}</td>"
+        f"<td>{html.escape(str(row['finding']))}</td>"
+        f"<td>{html.escape(str(row['intrinsic_severity']))} → {html.escape(str(row['contextual_severity']))}</td>"
+        f"<td>{html.escape(str(row['exposure']))}</td>"
+        "<td><details><summary>Evidence</summary><dl>"
+        + "".join(f"<dt>{label}</dt><dd>{html.escape(str(row[key]))}</dd>" for key, label in
+                  (("source", "Source"), ("method", "Method"), ("justification", "Justification"), ("confidence", "Confidence")))
+        + "</dl></details></td></tr>"
+        for row in rows
+    )
     section = ('<section aria-label="Contextual exposure risk"><h2>Contextual exposure risk</h2>'
                '<p>Cryptographic grade and intrinsic severity are unchanged. Unknown and pending exposure is not weighted; a globally routable endpoint IP receives the documented UNTRUST assumption.</p>'
-               '<table><thead><tr><th>Endpoint</th><th>Finding</th><th>Intrinsic severity</th><th>Contextual severity</th><th>Exposure</th><th>Source</th><th>Method</th><th>Justification</th><th>Confidence</th></tr></thead>'
-               f'<tbody>{body}</tbody></table><p>Matrix: {MATRIX_VERSION}</p></section>')
+               '<div class="table-wrap"><table><thead><tr><th>Endpoint</th><th>Finding</th><th>Severity (intrinsic → contextual)</th><th>Exposure</th><th>Evidence</th></tr></thead>'
+               f'<tbody>{body}</tbody></table></div><p>Matrix: {MATRIX_VERSION}</p></section>')
     marker = "</body>"
     content = content.replace(marker, section + marker, 1) if marker in content else content + section
     path.write_text(content, encoding="utf-8")
@@ -104,9 +114,11 @@ def append_markdown(path: Path, rows: list[dict[str, Any]]) -> None:
         return
     with path.open("a", encoding="utf-8") as stream:
         stream.write("\n## Contextual exposure risk\n\nCryptographic grades and intrinsic severity remain unchanged. Unknown and pending exposure is not weighted; a globally routable endpoint IP receives the documented UNTRUST assumption.\n\n")
-        stream.write("| Endpoint | Finding | Intrinsic severity | Contextual severity | Exposure | Source | Method | Justification | Confidence |\n|---|---|---|---|---|---|---|---|---|\n")
+        stream.write("| Endpoint | Finding | Severity (intrinsic → contextual) | Exposure | Evidence |\n|---|---|---|---|---|\n")
         for row in rows:
-            cells = [row[k] for k in ("endpoint", "finding", "intrinsic_severity", "contextual_severity", "exposure", "source", "method", "justification", "confidence")]
+            evidence = "; ".join(f"{label}: {row[key]}" for key, label in
+                                  (("source", "Source"), ("method", "Method"), ("justification", "Justification"), ("confidence", "Confidence")))
+            cells = [row["endpoint"], row["finding"], f"{row['intrinsic_severity']} → {row['contextual_severity']}", row["exposure"], evidence]
             stream.write("| " + " | ".join(str(value).replace("|", "\\|").replace("\n", " ") for value in cells) + " |\n")
         stream.write(f"\nMatrix: `{MATRIX_VERSION}`.\n")
 
