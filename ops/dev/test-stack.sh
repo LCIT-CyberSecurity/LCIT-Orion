@@ -10,7 +10,7 @@ compose() { docker compose --project-name "$project_name" -f compose.test.yaml "
 cleanup() {
   local exit_code=$?
   trap - EXIT
-  compose down -v --remove-orphans >/dev/null 2>&1 || true
+  compose down --rmi local -v --remove-orphans >/dev/null 2>&1 || true
   exit "$exit_code"
 }
 trap cleanup EXIT
