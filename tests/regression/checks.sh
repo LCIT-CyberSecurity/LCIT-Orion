@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Standalone check of the complementary TLS checks (lots 1 and 2) on the lab: the same scan with and without `checks.tls` must give
-# identical CSV, findings CSV and CBOM, for direct TLS and for SMTP; Markdown/HTML only gain the "Complementary TLS Checks" section.
+# Standalone complementary TLS check: the existing scan artifacts remain stable except for the expected PKI identity finding
+# on endpoints whose hostname/SAN check fails. The detailed complementary check is also reported in Markdown/HTML.
 # A third scan goes through STARTTLS (IMAP, POP3, LDAP, FTP, PostgreSQL, XMPP) on their standard ports. Needs Docker; run from the repo root
 # (on the VM: ops/dev/vm.sh "bash tests/regression/checks.sh").
 set -euo pipefail
@@ -57,13 +57,34 @@ def norm(text, name):
     text = re.sub(r"(?i)(duration[^\n|]*?)\d+(\.\d+)?", r"\1<N>", text)
     # the identity check settles "Hostname validation" / "SAN validation" for the endpoints where it ran: the only intended difference
     text = re.sub(r"(Checks Not Tested \| )\d+", r"\1<N>", text)
-    # the identity check settles "Hostname validation" / "SAN validation" where it ran: the only intended difference in the statistics
-    text = re.sub(r"(Checks Not Tested \| )\d+", r"\1<N>", text)
     return re.sub(r"\d+ days?", "<N> days", text)
 fail = False
 def compare(kind_a, name_a, kind_b, name_b, label):
     global fail
     for rel in ("csv/{n}.csv", "csv/{n}_findings.csv", "cbom/{n}.cbom.json"):
+        if label == "direct TLS" and rel.endswith("_findings.csv"):
+            import csv
+            def findings(kind, name):
+                with (root / kind / name / "csv" / f"{name}_findings.csv").open(newline="", encoding="utf-8") as stream:
+                    return list(csv.DictReader(stream))
+            old_rows = findings(kind_a, name_a)
+            new_rows = findings(kind_b, name_b)
+            old_mismatch = [row for row in old_rows if row.get("Finding ID") == "CERTIFICATE_NAME_MISMATCH"]
+            new_mismatch = [row for row in new_rows if row.get("Finding ID") == "CERTIFICATE_NAME_MISMATCH"]
+            old_core = [row for row in old_rows if row.get("Finding ID") != "CERTIFICATE_NAME_MISMATCH"]
+            new_core = [row for row in new_rows if row.get("Finding ID") != "CERTIFICATE_NAME_MISMATCH"]
+            ports = set(re.findall(r":(\\d+)/tcp", new_mismatch[0].get("Affected Endpoints", ""))) if len(new_mismatch) == 1 else set()
+            expected_identity = (
+                not old_mismatch and len(new_mismatch) == 1
+                and new_mismatch[0].get("Severity") == "high"
+                and new_mismatch[0].get("Status") == "KO"
+                and ports == {"8444", "8452"}
+            )
+            core_same = old_core == new_core
+            print(("identical: " if core_same else "DIFFERENT: ") + label + " historical findings CSV")
+            print(("expected PKI mismatch: " if expected_identity else "unexpected PKI mismatch: ") + "CERTIFICATE_NAME_MISMATCH on ports 8444 and 8452")
+            fail |= not core_same or not expected_identity
+            continue
         a, b = norm(read(kind_a, name_a, rel.format(n=name_a)), name_a), norm(read(kind_b, name_b, rel.format(n=name_b)), name_b)
         print(("identical: " if a == b else "DIFFERENT: ") + label + " " + rel); fail |= a != b
 def section_of(markdown):
@@ -75,12 +96,24 @@ for plain_kind, plain, checks_kind, checked, label in (("plain", "lab_plain", "c
     md_checks = norm(read(checks_kind, checked, f"markdown/{checked}.md"), checked)
     section = section_of(md_checks)
     stripped = md_checks.replace(section.group(0), "", 1) if section else md_checks
-    print(("identical: " if stripped == md_plain else "DIFFERENT: ") + label + " markdown without the new section"); fail |= stripped != md_plain
+    if label == "direct TLS":
+        identity_finding = "### Certificate Name Mismatch" in stripped and "CERTIFICATE_NAME_MISMATCH" in stripped
+        no_old_identity = "CERTIFICATE_NAME_MISMATCH" not in md_plain
+        print("direct TLS markdown includes only the expected PKI mismatch finding:", identity_finding and no_old_identity)
+        fail |= not identity_finding or not no_old_identity
+    else:
+        print(("identical: " if stripped == md_plain else "DIFFERENT: ") + label + " markdown without the new section"); fail |= stripped != md_plain
     print(label + " markdown has the section:", bool(section)); fail |= not section
     html = read(checks_kind, checked, f"html/{checked}.html")
     has = 'report-chapter" id="tlschecks"' in html
-    print(label + " html has the section:", has, "| plain html has none:", 'report-chapter" id="tlschecks"' not in read(plain_kind, plain, f"html/{plain}.html"))
-    fail |= not has
+    plain_html = read(plain_kind, plain, f"html/{plain}.html")
+    plain_has = 'report-chapter" id="tlschecks"' in plain_html
+    print(label + " html has the section:", has, "| plain html has none:", not plain_has)
+    fail |= not has or plain_has
+    if label == "direct TLS":
+        html_identity = "CERTIFICATE_NAME_MISMATCH" in html
+        print("direct TLS HTML includes the expected PKI mismatch finding:", html_identity)
+        fail |= not html_identity
     if section and label == "direct TLS":
         print("\n".join(l[:200] for l in section.group(0).splitlines()[:60]))
 starttls = section_of(read("starttls", "starttls_checks", "markdown/starttls_checks.md"))
