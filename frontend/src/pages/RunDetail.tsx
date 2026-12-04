@@ -43,13 +43,17 @@ function endpointMatches(endpoint: Endpoint, target: string | null | undefined, 
   return [target, address].some((value) => !!value && names.includes(value.toLocaleLowerCase()));
 }
 
+function hasSshObservation(observation: Detail["ssh_observations"][number]) {
+  return observation.status === "observed" || (observation.status === "error" && typeof observation.evidence?.error === "string" && observation.evidence.error.length > 0);
+}
+
 function EndpointDetails({ run, endpoint, onClose }: { run: Detail; endpoint: Endpoint; onClose: () => void }) {
   const { t } = useI18n();
   const services = (run.service_observations ?? []).filter((row) => endpointMatches(endpoint, row.target, row.address) || (row.scope_targets ?? []).some((target) => endpointMatches(endpoint, target)));
   const udp = (run.udp_observations ?? []).filter((row) => endpointMatches(endpoint, row.target, row.address));
   const http = (run.http_observations ?? []).filter((row) => endpointMatches(endpoint, row.target, row.address));
   const os = (run.os_identification_observations ?? []).filter((row) => endpointMatches(endpoint, row.target, row.address));
-  const ssh = (run.ssh_observations ?? []).filter((row) => endpointMatches(endpoint, row.target));
+  const ssh = (run.ssh_observations ?? []).filter((row) => endpointMatches(endpoint, row.target) && hasSshObservation(row));
   const ipsec = (run.ipsec_observations ?? []).filter((row) => endpointMatches(endpoint, row.target));
   const quic = (run.quic_observations ?? []).filter((row) => endpointMatches(endpoint, row.target));
   const findings = run.findings.filter((finding) => finding.affected_endpoint_ids.includes(endpoint.endpoint_id));
@@ -88,7 +92,7 @@ function EndpointDetails({ run, endpoint, onClose }: { run: Detail; endpoint: En
       ]} /></section>}
       {http.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">HTTP observations</h3><div className="space-y-2 text-xs">{http.map((row) => <p key={`${row.target}:${row.port}:${row.scheme}`}>{row.scheme ?? "HTTP"} {row.port ?? "—"} · {row.status} · {row.status_code ?? "—"} · {row.technology_hints.map((hint) => hint.name).join(", ") || "—"}</p>)}</div></section>}
       {os.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">OS identification</h3><div className="space-y-2 text-xs">{os.map((row) => <p key={`${row.target}:${row.technique}`}>{[row.family, row.product, row.version].filter(Boolean).join(" ") || "—"} · {row.status} · {row.technique ?? "—"}</p>)}</div></section>}
-      {ssh.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">SSH</h3><div className="space-y-2 text-xs">{ssh.map((row) => <p key={`${row.target}:${row.port}`}>TCP {row.port} · {row.status} · {row.banner || "—"}<br />{Object.entries(row.algorithms).flatMap(([kind, values]) => values.map((value) => `${kind}: ${value}`)).join(" · ") || "—"}<br />{Object.entries(row.fingerprints).map(([key, value]) => `${key}: ${String(value)}`).join(" · ") || "—"}</p>)}</div></section>}
+      {ssh.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">SSH</h3><div className="space-y-2 text-xs">{ssh.map((row) => <p key={`${row.target}:${row.port}`}>TCP {row.port} · {row.status} · {row.banner || (typeof row.evidence?.error === "string" ? row.evidence.error : "—")}<br />{Object.entries(row.algorithms).flatMap(([kind, values]) => values.map((value) => `${kind}: ${value}`)).join(" · ") || "—"}<br />{Object.entries(row.fingerprints).map(([key, value]) => `${key}: ${String(value)}`).join(" · ") || "—"}</p>)}</div></section>}
       {ipsec.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">IPsec / IKE</h3><div className="space-y-2 text-xs">{ipsec.map((row) => <p key={`${row.target}:${row.port}:${row.ike_version}`}>UDP {row.port} · {row.status} · {row.ike_version || "—"} · {row.verdict} · {Object.entries(row.proposal).map(([key, value]) => `${key}: ${value}`).join(" · ") || "—"}</p>)}</div></section>}
       {quic.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">QUIC</h3><div className="space-y-2 text-xs">{quic.map((row) => <p key={`${row.target}:${row.port}`}>UDP {row.port ?? "—"} · {row.status} · {row.quic_version ?? "—"} · {row.tls_version ?? "—"}</p>)}</div></section>}
     </div>
@@ -193,7 +197,7 @@ export default function RunDetail() {
   const tlsCheckRows = matchingRows(run.endpoints.flatMap((e) => (e.tls_checks ?? []).map((check) => ({ endpoint: endpointLabel(e), check }))));
   const findings = matchingRows(run.findings);
   const ipsecObservations = matchingRows(run.ipsec_observations);
-  const sshObservations = matchingRows(run.ssh_observations);
+  const sshObservations = matchingRows(run.ssh_observations).filter(hasSshObservation);
   const serviceObservations = matchingRows(run.service_observations);
   const httpObservations = matchingRows(run.http_observations);
   const osObservations = matchingRows(run.os_identification_observations);
@@ -210,7 +214,7 @@ export default function RunDetail() {
     + serviceObservations.length + httpObservations.length + osObservations.length + quicObservations.length
     + udpObservations.length + mailResults.reduce((total, domain) => total + domain.checks.length, 0);
   const originalResultCount = run.endpoints.length + run.endpoints.reduce((total, endpoint) => total + (endpoint.tls_checks?.length ?? 0), 0)
-    + run.findings.length + (run.ipsec_observations?.length ?? 0) + (run.ssh_observations?.length ?? 0)
+    + run.findings.length + (run.ipsec_observations?.length ?? 0) + (run.ssh_observations ?? []).filter(hasSshObservation).length
     + (run.service_observations?.length ?? 0) + (run.http_observations?.length ?? 0) + (run.os_identification_observations?.length ?? 0)
     + (run.quic_observations?.length ?? 0) + (run.udp_observations?.length ?? 0)
     + (run.mail_security_results ?? []).reduce((total, domain) => total + domain.checks.length, 0);
@@ -284,7 +288,7 @@ export default function RunDetail() {
       {run.remote_probe_observations?.length ? <RemoteExposureMatrix tasks={run.remote_probe_observations} /> : null}
       <Card className="mb-6"><CardHeader><CardTitle>{t("run.controlNavigation" as never)}</CardTitle></CardHeader><CardContent className="flex flex-wrap gap-2">
         {enabledControls.has("tls") && <Button asChild variant="outline" size="sm"><a href="#run-tls">TLS / PKI</a></Button>}
-        {enabledControls.has("ssh") && <Button asChild variant="outline" size="sm"><a href="#run-ssh">SSH</a></Button>}
+        {sshObservations.length > 0 && <Button asChild variant="outline" size="sm"><a href="#run-ssh">SSH</a></Button>}
         {enabledControls.has("ipsec") && <Button asChild variant="outline" size="sm"><a href="#run-ipsec">IPsec / IKE</a></Button>}
         {mailEnabled && <Button asChild variant="outline" size="sm"><a href="#run-mail">{t("run.mailControl" as never)}</a></Button>}
         {(Boolean((snapshot.service_identification as { enabled?: boolean } | undefined)?.enabled) || coveragePlanned("service_identification")) && <Button asChild variant="outline" size="sm"><a href="#run-services">{t("run.serviceControl" as never)}</a></Button>}
@@ -350,7 +354,7 @@ export default function RunDetail() {
         </CardContent>
       </Card>}
       {enabledControls.has("ipsec") && <IpsecObservations id="run-ipsec" observations={ipsecObservations} />}
-      {enabledControls.has("ssh") && <Card id="run-ssh" className="mb-6"><CardHeader><CardTitle>SSH audit</CardTitle></CardHeader>
+      {enabledControls.has("ssh") && sshObservations.length > 0 && <Card id="run-ssh" className="mb-6"><CardHeader><CardTitle>SSH audit</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("ssh.gradeHint" as never)} {t("ssh.auditLimits" as never)}</p>
         {sshObservations.length ? <DataTable rows={sshObservations} rowKey={(r) => `${r.target}:${r.port}`} columns={[
           { key: "target", header: "Target", values: (r) => [r.target], render: (r) => r.target },
