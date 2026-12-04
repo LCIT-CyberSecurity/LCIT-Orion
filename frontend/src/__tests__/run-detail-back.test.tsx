@@ -56,6 +56,25 @@ describe("scan detail back button (LST-32)", () => {
     expect(screen.queryByText("192.0.2.10")).not.toBeInTheDocument();
   });
 
+  it("shows a real SSH response and hides silent or no-service probe rows", async () => {
+    vi.mocked(api).mockResolvedValueOnce({
+      ...run,
+      control_type: "multi",
+      config_snapshot: { enabled_controls: ["ssh"] },
+      ssh_observations: [
+        { target: "192.168.1.8", port: 22, status: "observed", verdict: "indeterminate", banner: "SSH-2.0-OpenSSH_test", algorithms: { protocol_versions: ["SSH-2.0"], key_exchange: ["curve25519-sha256"], encryption: ["chacha20-poly1305@openssh.com"], mac: ["hmac-sha2-256"], host_key: ["ssh-ed25519"] }, host_keys: ["ssh-ed25519"], fingerprints: {}, evidence: {} },
+        { target: "192.0.2.10", port: 22, status: "timeout", verdict: "indeterminate", banner: "", algorithms: {}, host_keys: [], fingerprints: {}, evidence: { engine: "ssh-audit", timeout_seconds: 2 } },
+        { target: "192.0.2.11", port: 22, status: "no_service", verdict: "indeterminate", banner: "", algorithms: {}, host_keys: [], fingerprints: {}, evidence: { engine: "ssh-audit" } },
+      ],
+    } as never);
+    openRun(["/scans/r1"]);
+
+    expect(await screen.findByText("192.168.1.8")).toBeInTheDocument();
+    expect(screen.getByText("SSH-2.0-OpenSSH_test")).toBeInTheDocument();
+    expect(screen.queryByText("192.0.2.10")).not.toBeInTheDocument();
+    expect(screen.queryByText("192.0.2.11")).not.toBeInTheDocument();
+  });
+
   it("opens endpoint TLS, PKI and observed port services from the endpoint link", async () => {
     vi.mocked(api).mockResolvedValueOnce({
       ...run,
