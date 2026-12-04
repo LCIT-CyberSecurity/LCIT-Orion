@@ -52,7 +52,7 @@ describe("scan detail back button (LST-32)", () => {
 
     expect(await screen.findByText(/No IKE response was received during discovery/i)).toBeInTheDocument();
     expect(screen.getByText(/1 silent or indeterminate probe results are retained/i)).toBeInTheDocument();
-    expect(screen.queryByText("SSH audit")).not.toBeInTheDocument();
+    expect(screen.getByText(/No SSH handshake observation was recorded/i)).toBeInTheDocument();
     expect(screen.queryByText("192.0.2.10")).not.toBeInTheDocument();
   });
 
