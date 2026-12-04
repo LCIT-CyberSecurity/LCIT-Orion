@@ -3,23 +3,38 @@
 # the current one on the lab, using the same YAML configuration; every exported artefact must be identical once
 # timestamps / ids / temp-dir names are normalised. Needs Docker. Run from the repository root.
 set -euo pipefail
-docker build -q -t orion-regression -f ops/docker/backend.Dockerfile --build-arg WITH_DEV=true . >/dev/null
-docker build -q -t orion-lab -f tests/lab/lab-tls.Dockerfile . >/dev/null
-docker network rm orion-regress >/dev/null 2>&1 || true
-docker network create orion-regress >/dev/null
-trap 'docker rm -f regress-lab >/dev/null 2>&1; docker network rm orion-regress >/dev/null 2>&1; docker run --rm -v $PWD:/w alpine rm -rf /w/.regression-out' EXIT
-docker run -d --rm --name regress-lab --network orion-regress --network-alias lab-tls orion-lab >/dev/null
+run_id="$(openssl rand -hex 16)"
+regression_image="orion-regression-$run_id"
+lab_image="orion-lab-$run_id"
+network="orion-regress-$run_id"
+lab_container="regress-lab-$run_id"
+output_dir=".regression-out-$run_id"
+export REGRESSION_OUT="$output_dir"
+cleanup() {
+  local exit_code=$?
+  trap - EXIT
+  docker rm -f "$lab_container" >/dev/null 2>&1 || true
+  docker network rm "$network" >/dev/null 2>&1 || true
+  docker image rm "$regression_image" "$lab_image" >/dev/null 2>&1 || true
+  rm -rf -- "$output_dir"
+  exit "$exit_code"
+}
+trap cleanup EXIT
+docker build -q -t "$regression_image" -f ops/docker/backend.Dockerfile --build-arg WITH_DEV=true . >/dev/null
+docker build -q -t "$lab_image" -f tests/lab/lab-tls.Dockerfile . >/dev/null
+docker network create "$network" >/dev/null
+docker run -d --rm --name "$lab_container" --network "$network" --network-alias lab-tls "$lab_image" >/dev/null
 sleep 4
-rm -rf .regression-out; mkdir -p .regression-out/base .regression-out/new; chmod 777 .regression-out/base .regression-out/new
+mkdir -p "$output_dir/base" "$output_dir/new"; chmod 777 "$output_dir/base" "$output_dir/new"
 run() { # run <tree> <outdir>
-  docker run --rm --network orion-regress -u $(id -u):$(id -g) -e HOME=/tmp -v "$PWD/$1:/app" -v "$PWD/tests/regression/config:/app/config:ro" \
-    -v "$PWD/.regression-out/$2:/out" -w /app -e PYTHONPATH=/app orion-regression python tls_scan.py --config config/config.yaml --report lab_regression >/dev/null
+  docker run --rm --network "$network" -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/$1:/app" -v "$PWD/tests/regression/config:/app/config:ro" \
+    -v "$PWD/$output_dir/$2:/out" -w /app -e PYTHONPATH=/app "$regression_image" python tls_scan.py --config config/config.yaml --report lab_regression >/dev/null
 }
 run .regression-base base
 run . new
 python3 - <<'PY'
-import json, pathlib, re, sys
-out = pathlib.Path(".regression-out")
+import json, os, pathlib, re, sys
+out = pathlib.Path(os.environ["REGRESSION_OUT"])
 def norm(text):
     text = re.sub(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?", "<TS>", text)
     text = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "<UUID>", text)

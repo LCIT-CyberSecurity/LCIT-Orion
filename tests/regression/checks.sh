@@ -4,22 +4,41 @@
 # A third scan goes through STARTTLS (IMAP, POP3, LDAP, FTP, PostgreSQL, XMPP) on their standard ports. Needs Docker; run from the repo root
 # (on the VM: ops/dev/vm.sh "bash tests/regression/checks.sh").
 set -euo pipefail
-docker build -q -t orion-regression -f ops/docker/backend.Dockerfile --build-arg WITH_DEV=true . >/dev/null
-docker build -q -t orion-lab -f tests/lab/lab-tls.Dockerfile . >/dev/null
-docker network rm orion-regress2 >/dev/null 2>&1 || true
-docker network create orion-regress2 >/dev/null
-# KEEP=1 keeps .regression-checks (the exports of every scan) for inspection
-trap 'docker rm -f regress2-lab >/dev/null 2>&1; docker network rm orion-regress2 >/dev/null 2>&1; [ -n "${KEEP:-}" ] || docker run --rm -v $PWD:/w alpine rm -rf /w/.regression-checks' EXIT
-docker run -d --rm --name regress2-lab --network orion-regress2 --network-alias lab-tls orion-lab >/dev/null
+run_id="$(openssl rand -hex 16)"
+regression_image="orion-regression-$run_id"
+lab_image="orion-lab-$run_id"
+network="orion-regress2-$run_id"
+lab_container="regress2-lab-$run_id"
+output_dir=".regression-checks-$run_id"
+export REGRESSION_OUT="$output_dir"
+cleanup() {
+  local exit_code=$?
+  trap - EXIT
+  docker rm -f "$lab_container" >/dev/null 2>&1 || true
+  docker network rm "$network" >/dev/null 2>&1 || true
+  docker image rm "$regression_image" "$lab_image" >/dev/null 2>&1 || true
+  if [ -n "${KEEP:-}" ]; then
+    printf 'Retained regression exports: %s\n' "$output_dir"
+  else
+    rm -rf -- "$output_dir"
+  fi
+  exit "$exit_code"
+}
+trap cleanup EXIT
+docker build -q -t "$regression_image" -f ops/docker/backend.Dockerfile --build-arg WITH_DEV=true . >/dev/null
+docker build -q -t "$lab_image" -f tests/lab/lab-tls.Dockerfile . >/dev/null
+docker network create "$network" >/dev/null
+# KEEP=1 keeps this run's uniquely named exports directory for inspection.
+docker run -d --rm --name "$lab_container" --network "$network" --network-alias lab-tls "$lab_image" >/dev/null
 # wait until the lab really answers (a fixed sleep could let the first scan race the services)
 for _ in $(seq 1 40); do
-  docker run --rm --network orion-regress2 orion-regression python -c "import socket; [socket.create_connection(('lab-tls', p), 2).close() for p in (443, 587, 143, 5269, 8460)]" >/dev/null 2>&1 && break
+  docker run --rm --network "$network" "$regression_image" python -c "import socket; [socket.create_connection(('lab-tls', p), 2).close() for p in (443, 587, 143, 5269, 8460)]" >/dev/null 2>&1 && break
   sleep 1
 done
-rm -rf .regression-checks; mkdir -p .regression-checks/plain .regression-checks/checks .regression-checks/smtp_plain .regression-checks/smtp_checks .regression-checks/starttls; chmod 777 .regression-checks/*
+mkdir -p "$output_dir/plain" "$output_dir/checks" "$output_dir/smtp_plain" "$output_dir/smtp_checks" "$output_dir/starttls"; chmod 777 "$output_dir"/*
 run() { # run <report> <outdir>
-  docker run --rm --network orion-regress2 -u $(id -u):$(id -g) -e HOME=/tmp -v "$PWD:/app" -v "$PWD/tests/regression/config:/app/config:ro" \
-    -v "$PWD/.regression-checks/$2:/out" -w /app -e PYTHONPATH=/app orion-regression python tls_scan.py --config config/config_checks.yaml --report "$1" >/dev/null 2>&1
+  docker run --rm --network "$network" -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/app" -v "$PWD/tests/regression/config:/app/config:ro" \
+    -v "$PWD/$output_dir/$2:/out" -w /app -e PYTHONPATH=/app "$regression_image" python tls_scan.py --config config/config_checks.yaml --report "$1" >/dev/null 2>&1
 }
 run lab_plain plain
 run lab_checks checks
@@ -27,8 +46,8 @@ run smtp_plain smtp_plain
 run smtp_checks smtp_checks
 run starttls_checks starttls
 python3 - <<'PY'
-import pathlib, re, sys
-root = pathlib.Path(".regression-checks")
+import os, pathlib, re, sys
+root = pathlib.Path(os.environ["REGRESSION_OUT"])
 def read(kind, name, rel): return (root / kind / name / rel).read_text(errors="replace")
 def norm(text, name):
     text = text.replace(name, "<NAME>")
