@@ -38,7 +38,7 @@ function endpointColumns(t: (key: never) => string, onSelect: (endpoint: Endpoin
   ];
 }
 
-function endpointMatches(endpoint: Endpoint, target: string | undefined, address?: string) {
+function endpointMatches(endpoint: Endpoint, target: string | null | undefined, address?: string | null) {
   const names = [endpoint.hostname, endpoint.ip_address].filter(Boolean).map((value) => value.toLocaleLowerCase());
   return [target, address].some((value) => !!value && names.includes(value.toLocaleLowerCase()));
 }
