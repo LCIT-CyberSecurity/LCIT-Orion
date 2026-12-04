@@ -261,7 +261,12 @@ export default function RunDetail() {
     + (run.mail_security_results ?? []).reduce((total, domain) => total + domain.checks.length, 0);
   const snapshot = run.config_snapshot ?? {};
   const coverage = run.coverage_summary;
-  const coverageItems = coverage?.items.filter((item) => item.observation_count > 0 || item.state !== "planned") ?? [];
+  const coverageItems = coverage?.items.filter((item) => {
+    const target = item.target.trim().toLocaleLowerCase();
+    if (item.control === "ssh") return (run.ssh_observations ?? []).some((row) => row.target.trim().toLocaleLowerCase() === target && hasSshObservation(row));
+    if (item.control === "ipsec") return (run.ipsec_observations ?? []).some((row) => row.target.trim().toLocaleLowerCase() === target && hasIpsecObservation(row));
+    return item.state === "observed";
+  }) ?? [];
   const coverageControls = new Set(coverage?.planned_controls ?? []);
   const coveragePlanned = (control: RunCoverageControl) => coverageControls.has(control);
   const mailConfig = snapshot.mail_security as { enabled?: boolean } | undefined;
