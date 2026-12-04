@@ -66,7 +66,8 @@ describe("scan detail back button (LST-32)", () => {
         certificate: { subject: "CN=orion.test", trust_classification: "PRIVATE_TRUSTED" },
         errors: [], untested_checks: [], tls_checks: [],
       }],
-      service_observations: [{ target: "192.168.1.8", address: "192.168.1.8", port: 22, transport: "tcp", service: "ssh", product: "OpenSSH", version: "test", confidence: 1, status: "observed", source: "scan" }],
+      service_observations: [{ target: "192.168.1.8", address: "192.168.1.8", port: 22, transport: "tcp", port_state: "open", service: "ssh", product: "OpenSSH", version: "test", confidence: 1, status: "observed", source: "scan" }],
+      udp_observations: [{ target: "192.168.1.8", address: "192.168.1.8", port: 53, transport: "udp", service: "domain", state: "open", response_kind: "response", method: "version", confidence: 1, status: "observed", source: "scan", probe_location: "sandbox", observed_at: "2026-12-04T10:00:00Z", scope: "target", zones: [], limitation: "" }],
       ssh_observations: [], ipsec_observations: [], quic_observations: [], findings: [],
     } as never);
     openRun(["/scans/r1"]);
@@ -77,6 +78,8 @@ describe("scan detail back button (LST-32)", () => {
     expect(dialog).toHaveTextContent("PRIVATE_TRUSTED");
     expect(dialog).toHaveTextContent("OpenSSH");
     expect(dialog).toHaveTextContent("22");
+    expect(dialog).toHaveTextContent("open");
+    expect(dialog).toHaveTextContent("53");
   });
 
   it("offers direct links to each enabled control and the DNS discovery page", async () => {
