@@ -20,16 +20,18 @@ describe("IPsec observation details", () => {
     expect(screen.getByText(/encryption: AES-GCM/)).toBeInTheDocument();
   });
 
-  it("shows an empty state without listing probes when every probe times out", () => {
+  it("renders no report block when every probe times out", () => {
     render(<I18nProvider><IpsecObservations observations={[observations[0]]} /></I18nProvider>);
-    expect(screen.getByRole("status")).toHaveTextContent(/No IKE response was received during discovery/i);
-    expect(screen.getByRole("status")).toHaveTextContent(/1 silent or indeterminate probe results are retained/i);
+    expect(screen.queryByText(/No IKE response was received during discovery/i)).toBeNull();
+    expect(screen.queryByText(/silent or indeterminate probe results are retained/i)).toBeNull();
+    expect(screen.queryByText(/IPsec|IKE results/i)).toBeNull();
     expect(screen.queryByText("192.168.1.10")).toBeNull();
   });
 
-  it("keeps local probe errors separate from responding services", () => {
+  it("hides local probe errors when no protocol response was received", () => {
     render(<I18nProvider><IpsecObservations observations={[observations[2]]} /></I18nProvider>);
-    expect(screen.getByRole("alert")).toHaveTextContent(/\(1\)$/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/IPsec|IKE results/i)).toBeNull();
     expect(screen.queryByText("192.168.1.30")).toBeNull();
   });
 });

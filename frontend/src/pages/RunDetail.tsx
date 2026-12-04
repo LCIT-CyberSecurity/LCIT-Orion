@@ -9,7 +9,6 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { DataTable, type Column } from "../components/DataTable";
-import { Dialog } from "../components/ui/dialog";
 import { GroupedEndpoints } from "../components/GroupedEndpoints";
 import { GradeBadge } from "../components/GradeBadge";
 import { IpsecObservations } from "../components/IpsecObservations";
@@ -43,8 +42,40 @@ function endpointMatches(endpoint: Endpoint, target: string | null | undefined, 
   return [target, address].some((value) => !!value && names.includes(value.toLocaleLowerCase()));
 }
 
+function hasServiceObservation(observation: ServiceObservation) {
+  return observation.status === "observed" || observation.status === "probable"
+    || (!!observation.port_state && observation.port_state !== "not_tested")
+    || !!observation.script_id || !!observation.output || Object.keys(observation.data ?? {}).length > 0;
+}
+
+function observedAccessPoints(run: Detail, tlsEndpoints: Endpoint[]): Endpoint[] {
+  const points = [...tlsEndpoints];
+  const add = (target: string | null | undefined, address: string | null | undefined, port: number | null | undefined) => {
+    if ((!target && !address) || port == null) return;
+    const host = address || target || "";
+    if (points.some((point) => point.port === String(port) && endpointMatches(point, target, address))) return;
+    points.push({
+      endpoint_id: `${host}:${port}/observed`, hostname: target && target !== host ? target : "", ip_address: host,
+      port: String(port), grade: "NOT_EVALUATED", crypto_grade: "NOT_EVALUATED", pki_status: "NOT_TESTED",
+      compliance_status: "NOT_TESTED", highest_severity: "", tls_versions: [],
+      certificate: { trust_classification: "NOT_TESTED" }, errors: [], untested_checks: [],
+    });
+  };
+  for (const row of run.service_observations ?? []) if (hasServiceObservation(row)) add(row.target, row.address, row.port);
+  for (const row of run.ssh_observations ?? []) if (row.status === "observed") add(row.target, null, row.port);
+  for (const row of run.ipsec_observations ?? []) if (row.status === "observed") add(row.target, null, row.port);
+  for (const row of run.udp_observations ?? []) if (row.status === "observed") add(row.target, row.address, row.port);
+  for (const row of run.quic_observations ?? []) if (row.status === "observed") add(row.target, null, row.port);
+  for (const row of run.http_observations ?? []) if (row.status === "observed") add(row.target, row.address, row.port);
+  return points;
+}
+
 function hasSshObservation(observation: Detail["ssh_observations"][number]) {
-  return observation.status === "observed" || (observation.status === "error" && typeof observation.evidence?.error === "string" && observation.evidence.error.length > 0);
+  return observation.status === "observed";
+}
+
+function hasIpsecObservation(observation: Detail["ipsec_observations"][number]) {
+  return observation.status === "observed";
 }
 
 function EndpointDetails({ run, endpoint, onClose }: { run: Detail; endpoint: Endpoint; onClose: () => void }) {
@@ -54,11 +85,12 @@ function EndpointDetails({ run, endpoint, onClose }: { run: Detail; endpoint: En
   const http = (run.http_observations ?? []).filter((row) => endpointMatches(endpoint, row.target, row.address));
   const os = (run.os_identification_observations ?? []).filter((row) => endpointMatches(endpoint, row.target, row.address));
   const ssh = (run.ssh_observations ?? []).filter((row) => endpointMatches(endpoint, row.target) && hasSshObservation(row));
-  const ipsec = (run.ipsec_observations ?? []).filter((row) => endpointMatches(endpoint, row.target));
+  const ipsec = (run.ipsec_observations ?? []).filter((row) => endpointMatches(endpoint, row.target) && hasIpsecObservation(row));
   const quic = (run.quic_observations ?? []).filter((row) => endpointMatches(endpoint, row.target));
   const findings = run.findings.filter((finding) => finding.affected_endpoint_ids.includes(endpoint.endpoint_id));
-  return <Dialog open onOpenChange={(open) => !open && onClose()} title={endpointLabel(endpoint)} wide>
-    <div className="max-h-[70vh] space-y-5 overflow-y-auto pr-1">
+  return <main className="space-y-5">
+    <PageHeader title={endpointLabel(endpoint)} subtitle={endpoint.hostname && endpoint.ip_address ? endpoint.ip_address : undefined} actions={<Button variant="outline" onClick={onClose}><ArrowLeft />{t("action.back")}</Button>} />
+    <div className="space-y-5">
       <section><h3 className="mb-2 text-sm font-semibold">TLS / {t("run.certificate")}</h3>
         <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
           <dt className="text-muted">{t("run.cryptoGrade")}</dt><dd><GradeBadge grade={endpoint.crypto_grade} title={t("run.cryptoGrade")} />{endpoint.grade === "T" || endpoint.grade === "M" ? ` · ${endpoint.grade}` : ""}</dd>
@@ -74,16 +106,16 @@ function EndpointDetails({ run, endpoint, onClose }: { run: Detail; endpoint: En
           { key: "message", header: t("run.tlsResult"), values: (check) => [check.message], render: (check) => <span className="text-xs">{check.message || "—"}</span> },
         ]} /></div>}
       </section>
-      {run.control_type !== "ipsec" && <PkiTrust endpoints={[endpoint]} stores={run.trust_stores ?? []} />}
+      {run.control_type !== "ipsec" && endpoint.crypto_grade !== "NOT_EVALUATED" && <PkiTrust endpoints={[endpoint]} stores={run.trust_stores ?? []} />}
       {findings.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">{t("run.findings")}</h3><ul className="space-y-2 text-sm">{findings.map((finding) => <li key={finding.finding_id}><strong>{finding.severity} · {finding.title}</strong><p className="text-xs text-muted">{finding.evidence}</p></li>)}</ul></section>}
-      <section><h3 className="mb-2 text-sm font-semibold">Ports / services</h3>
-        {services.length ? <DataTable rows={services} rowKey={(row) => `${row.target}:${row.port ?? "none"}`} columns={[
+      {services.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">Ports / services</h3>
+        <DataTable rows={services} rowKey={(row) => `${row.target}:${row.port ?? "none"}`} columns={[
           { key: "port", header: "TCP port / state", values: (row) => [String(row.port ?? ""), row.port_state ?? ""], render: (row) => <>{row.port ?? "—"} · {row.port_state ?? row.status}</> },
           { key: "service", header: t("service.name" as never), values: (row) => [row.service, row.product, row.version, row.script_id ?? ""], render: (row) => <span>{[row.service, row.product, row.version].filter(Boolean).join(" · ") || "—"}{row.script_id && <small className="block text-muted">{row.script_id}</small>}{row.output && <small className="block whitespace-pre-wrap text-muted">{row.output}</small>}</span> },
           { key: "status", header: t("col.status"), values: (row) => [row.status], render: (row) => row.status },
           { key: "confidence", header: t("service.confidence" as never), values: (row) => [String(row.confidence)], render: (row) => `${Math.round(row.confidence * 100)}%` },
-        ]} /> : <p className="text-sm text-muted">—</p>}
-      </section>
+        ]} />
+      </section>}
       {udp.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">UDP ports</h3><DataTable rows={udp} rowKey={(row) => `${row.target}:${row.port ?? "none"}`} columns={[
         { key: "port", header: "UDP port", values: (row) => [String(row.port ?? "")], render: (row) => row.port ?? "—" },
         { key: "service", header: t("service.name" as never), values: (row) => [row.service ?? ""], render: (row) => row.service ?? "—" },
@@ -96,7 +128,7 @@ function EndpointDetails({ run, endpoint, onClose }: { run: Detail; endpoint: En
       {ipsec.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">IPsec / IKE</h3><div className="space-y-2 text-xs">{ipsec.map((row) => <p key={`${row.target}:${row.port}:${row.ike_version}`}>UDP {row.port} · {row.status} · {row.ike_version || "—"} · {row.verdict} · {Object.entries(row.proposal).map(([key, value]) => `${key}: ${value}`).join(" · ") || "—"}</p>)}</div></section>}
       {quic.length > 0 && <section><h3 className="mb-2 text-sm font-semibold">QUIC</h3><div className="space-y-2 text-xs">{quic.map((row) => <p key={`${row.target}:${row.port}`}>UDP {row.port ?? "—"} · {row.status} · {row.quic_version ?? "—"} · {row.tls_version ?? "—"}</p>)}</div></section>}
     </div>
-  </Dialog>;
+  </main>;
 }
 
 const GRADE_ORDER = ["A+", "A", "B", "C", "D", "E", "F"];
@@ -196,13 +228,22 @@ export default function RunDetail() {
   const endpoints = matchingRows(run.endpoints);
   const tlsCheckRows = matchingRows(run.endpoints.flatMap((e) => (e.tls_checks ?? []).map((check) => ({ endpoint: endpointLabel(e), check }))));
   const findings = matchingRows(run.findings);
-  const ipsecObservations = matchingRows(run.ipsec_observations);
+  const ipsecObservations = matchingRows(run.ipsec_observations).filter(hasIpsecObservation);
   const sshObservations = matchingRows(run.ssh_observations).filter(hasSshObservation);
-  const serviceObservations = matchingRows(run.service_observations);
+  const serviceObservations = matchingRows(run.service_observations?.filter(hasServiceObservation));
   const httpObservations = matchingRows(run.http_observations);
   const osObservations = matchingRows(run.os_identification_observations);
   const quicObservations = matchingRows(run.quic_observations);
   const udpObservations = matchingRows(run.udp_observations);
+  const accessPoints = observedAccessPoints({
+    ...run,
+    ipsec_observations: ipsecObservations,
+    ssh_observations: sshObservations,
+    service_observations: serviceObservations,
+    http_observations: httpObservations,
+    quic_observations: quicObservations,
+    udp_observations: udpObservations,
+  }, endpoints);
   // Host-discovery rows have their own existing view; leave probe observations untouched by this search.
   const hostDiscoveryObservations = run.host_discovery_observations ?? [];
   const mailResults = (run.mail_security_results ?? []).flatMap((domain) => {
@@ -214,18 +255,14 @@ export default function RunDetail() {
     + serviceObservations.length + httpObservations.length + osObservations.length + quicObservations.length
     + udpObservations.length + mailResults.reduce((total, domain) => total + domain.checks.length, 0);
   const originalResultCount = run.endpoints.length + run.endpoints.reduce((total, endpoint) => total + (endpoint.tls_checks?.length ?? 0), 0)
-    + run.findings.length + (run.ipsec_observations?.length ?? 0) + (run.ssh_observations ?? []).filter(hasSshObservation).length
-    + (run.service_observations?.length ?? 0) + (run.http_observations?.length ?? 0) + (run.os_identification_observations?.length ?? 0)
+    + run.findings.length + (run.ipsec_observations ?? []).filter(hasIpsecObservation).length + (run.ssh_observations ?? []).filter(hasSshObservation).length
+    + (run.service_observations?.filter(hasServiceObservation).length ?? 0) + (run.http_observations?.length ?? 0) + (run.os_identification_observations?.length ?? 0)
     + (run.quic_observations?.length ?? 0) + (run.udp_observations?.length ?? 0)
     + (run.mail_security_results ?? []).reduce((total, domain) => total + domain.checks.length, 0);
   const snapshot = run.config_snapshot ?? {};
-  const snapshotControls = snapshot.enabled_controls;
-  const legacyControls = run.control_type === "multi"
-    ? ["ipsec", "ssh", ...(run.endpoints.length || run.reports.some((report) => report.format === "html") ? ["tls"] : [])]
-    : [run.control_type ?? "tls"];
   const coverage = run.coverage_summary;
+  const coverageItems = coverage?.items.filter((item) => item.observation_count > 0 || item.state !== "planned") ?? [];
   const coverageControls = new Set(coverage?.planned_controls ?? []);
-  const enabledControls = new Set([...(Array.isArray(snapshotControls) ? snapshotControls.filter((value): value is string => typeof value === "string") : legacyControls), ...coverageControls]);
   const coveragePlanned = (control: RunCoverageControl) => coverageControls.has(control);
   const mailConfig = snapshot.mail_security as { enabled?: boolean } | undefined;
   const mailEnabled = Boolean(run.mail_security || mailConfig?.enabled || coveragePlanned("dns_mail"));
@@ -235,6 +272,7 @@ export default function RunDetail() {
     udp_discovery: "run-udp-discovery", os_identification: "run-os-identification",
     host_discovery: "run-host-discovery", quic: "run-quic",
   };
+  if (selectedEndpoint) return <EndpointDetails run={run} endpoint={selectedEndpoint} onClose={() => setSelectedEndpoint(null)} />;
   return (
     <>
       <PageHeader title={run.name} subtitle={`${formatDate(run.queued_at, locale)} · ${formatDuration(run.duration_seconds)}`} actions={
@@ -287,9 +325,9 @@ export default function RunDetail() {
       </Card> : null}
       {run.remote_probe_observations?.length ? <RemoteExposureMatrix tasks={run.remote_probe_observations} /> : null}
       <Card className="mb-6"><CardHeader><CardTitle>{t("run.controlNavigation" as never)}</CardTitle></CardHeader><CardContent className="flex flex-wrap gap-2">
-        {enabledControls.has("tls") && <Button asChild variant="outline" size="sm"><a href="#run-tls">TLS / PKI</a></Button>}
-        {enabledControls.has("ssh") && <Button asChild variant="outline" size="sm"><a href="#run-ssh">SSH</a></Button>}
-        {enabledControls.has("ipsec") && <Button asChild variant="outline" size="sm"><a href="#run-ipsec">IPsec / IKE</a></Button>}
+        {accessPoints.length > 0 && <Button asChild variant="outline" size="sm"><a href="#run-tls">{t("run.endpointsTitle")}</a></Button>}
+        {sshObservations.length > 0 && <Button asChild variant="outline" size="sm"><a href="#run-ssh">SSH</a></Button>}
+        {ipsecObservations.length > 0 && <Button asChild variant="outline" size="sm"><a href="#run-ipsec">IPsec / IKE</a></Button>}
         {mailEnabled && <Button asChild variant="outline" size="sm"><a href="#run-mail">{t("run.mailControl" as never)}</a></Button>}
         {(Boolean((snapshot.service_identification as { enabled?: boolean } | undefined)?.enabled) || coveragePlanned("service_identification")) && <Button asChild variant="outline" size="sm"><a href="#run-services">{t("run.serviceControl" as never)}</a></Button>}
         {(Boolean((snapshot.http_fingerprinting as { enabled?: boolean } | undefined)?.enabled) || coveragePlanned("http_fingerprinting")) && <Button asChild variant="outline" size="sm"><a href="#run-http-observations">{t("httpFingerprinting.title" as never)}</a></Button>}
@@ -303,8 +341,8 @@ export default function RunDetail() {
           </div>
           <p className="mb-2 text-xs text-muted">{coverage.as_of ? t("coverage.asOf", { date: formatDate(coverage.as_of, locale) }) : "—"}</p>
           {coverage.disabled_controls.length > 0 && <p className="mb-3 text-xs text-muted">{t("coverage.disabled" as never)}: {coverage.disabled_controls.map((control) => t(`coverage.control.${control}` as never)).join(", ")}</p>}
-          {coverage.items_truncated && <p role="status" className="mb-3 text-xs text-muted">{t("coverage.truncated", { shown: coverage.items.length, total: coverage.totals.planned })}</p>}
-          {coverage.items.length > 0 && <DataTable rows={coverage.items} rowKey={(row) => `${row.target}:${row.control}`} columns={[
+          {coverage.items_truncated && <p role="status" className="mb-3 text-xs text-muted">{t("coverage.truncated", { shown: coverageItems.length, total: coverage.totals.planned })}</p>}
+          {coverageItems.length > 0 && <DataTable rows={coverageItems} rowKey={(row) => `${row.target}:${row.control}`} columns={[
             { key: "target", header: t("coverage.target" as never), values: (row) => [row.target], sort: (row) => row.target, render: (row) => <code className="text-xs">{row.target}</code> },
             { key: "control", header: t("coverage.control" as never), values: (row) => [row.control], render: (row) => <a className="ref-link" href={`#${coverageAnchors[row.control] ?? "run-coverage"}`}>{t(`coverage.control.${row.control}` as never)}</a> },
             { key: "state", header: t("coverage.state" as never), values: (row) => [row.state], render: (row) => <Badge tone={row.state === "observed" ? "success" : row.state === "planned" ? "neutral" : "warning"}>{t(`coverage.state.${row.state}` as never)}</Badge> },
@@ -321,16 +359,15 @@ export default function RunDetail() {
           {run.reports.filter((r) => ["html", "ipsec_html", "ssh_html"].includes(r.format)).map((r) => <Button key={`${r.format}-open`} asChild size="sm"><a href={downloadUrl(id, r.format, true)} target="_blank" rel="noreferrer">{t("run.openHtml")} · {r.format.replace("_html", "").toUpperCase()}</a></Button>)}
         </CardContent></Card>
       )}
-      {run.control_type !== "ipsec" && <Card id="run-tls" className="mb-6">
+      {accessPoints.length > 0 && <Card id="run-tls" className="mb-6">
         <CardHeader><CardTitle>{t("run.endpointsTitle")}</CardTitle>
           <div className="segmented" role="group" aria-label={t("run.endpointsTitle")}>
             <button type="button" aria-pressed={byHost} className={byHost ? "active" : ""} onClick={() => setByHost(true)}>{t("run.byHost")}</button>
             <button type="button" aria-pressed={!byHost} className={!byHost ? "active" : ""} onClick={() => setByHost(false)}>{t("run.allEndpoints")}</button>
           </div>
         </CardHeader>
-        {endpoints.length ? (byHost ? <GroupedEndpoints rows={endpoints} columns={endpointColumns(t as never, setSelectedEndpoint)} /> : <DataTable rows={endpoints} rowKey={(e) => e.endpoint_id} columns={endpointColumns(t as never, setSelectedEndpoint)} />) : <Empty>—</Empty>}
+        {byHost ? <GroupedEndpoints rows={accessPoints} columns={endpointColumns(t as never, setSelectedEndpoint)} /> : <DataTable rows={accessPoints} rowKey={(e) => e.endpoint_id} columns={endpointColumns(t as never, setSelectedEndpoint)} />}
       </Card>}
-      {selectedEndpoint && <EndpointDetails run={run} endpoint={selectedEndpoint} onClose={() => setSelectedEndpoint(null)} />}
       {run.control_type !== "ipsec" && <PkiTrust endpoints={endpoints} stores={run.trust_stores ?? []} />}
       {run.control_type !== "ipsec" && tlsCheckRows.length > 0 && (
         <Card className="mb-6"><CardHeader><CardTitle>{t("run.tlsChecks")}</CardTitle></CardHeader>
@@ -353,10 +390,10 @@ export default function RunDetail() {
           </section>) : <p role="status" className="rounded-lg border border-dashed p-4 text-sm">{t("run.mailNoResults" as never)}</p>}
         </CardContent>
       </Card>}
-      {enabledControls.has("ipsec") && <IpsecObservations id="run-ipsec" observations={ipsecObservations} />}
-      {enabledControls.has("ssh") && <Card id="run-ssh" className="mb-6"><CardHeader><CardTitle>SSH audit</CardTitle></CardHeader>
+      {ipsecObservations.length > 0 && <IpsecObservations id="run-ipsec" observations={ipsecObservations} />}
+      {sshObservations.length > 0 && <Card id="run-ssh" className="mb-6"><CardHeader><CardTitle>SSH audit</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("ssh.gradeHint" as never)} {t("ssh.auditLimits" as never)}</p>
-        {sshObservations.length ? <DataTable rows={sshObservations} rowKey={(r) => `${r.target}:${r.port}`} columns={[
+        <DataTable rows={sshObservations} rowKey={(r) => `${r.target}:${r.port}`} columns={[
           { key: "target", header: "Target", values: (r) => [r.target], render: (r) => r.target },
           { key: "port", header: "TCP", values: (r) => [String(r.port)], render: (r) => r.port },
           { key: "status", header: "Probe", values: (r) => [r.status], render: (r) => r.status === "no_service" ? t("ssh.status.noService" as never) : r.status },
@@ -364,9 +401,9 @@ export default function RunDetail() {
           { key: "banner", header: "Banner", values: (r) => [r.banner], render: (r) => <code className="text-xs">{r.banner || "—"}</code> },
           { key: "fingerprints", header: "Host key fingerprints", values: (r) => Object.values(r.fingerprints).map(String), render: (r) => <code className="break-all text-xs">{Object.entries(r.fingerprints).map(([key, value]) => `${key}: ${String(value)}`).join(" · ") || "—"}</code> },
           { key: "algorithms", header: "Observed algorithms", values: (r) => Object.values(r.algorithms).flat(), render: (r) => <span className="text-xs">{Object.entries(r.algorithms).flatMap(([k, v]) => v.map((x) => `${k}: ${x}`)).join(" · ") || "Indeterminate"}</span> },
-        ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("ssh.noObservation" as never)}</p>}
+        ]} />
       </Card>}
-      {(Boolean((snapshot.service_identification as { enabled?: boolean } | undefined)?.enabled) || !!run.service_observations?.length || coveragePlanned("service_identification")) && <Card id="run-services" className="mb-6"><CardHeader><CardTitle>{t("service.results" as never)}</CardTitle></CardHeader>
+      {(Boolean((snapshot.service_identification as { enabled?: boolean } | undefined)?.enabled) || serviceObservations.length > 0 || coveragePlanned("service_identification")) && <Card id="run-services" className="mb-6"><CardHeader><CardTitle>{t("service.results" as never)}</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("service.resultsHint" as never)}</p>
         {Boolean(snapshot.service_identification) && !(snapshot.service_identification as { nse?: { enabled?: boolean } }).nse?.enabled && <p className="px-5 pb-3 text-xs text-muted">{t("nse.notExecuted" as never)}</p>}
         {serviceObservations.length ? <DataTable rows={serviceObservations} rowKey={(r: ServiceObservation) => `${r.target}:${r.port ?? "none"}:${r.observation_type ?? "service"}:${r.script_id ?? ""}`} columns={[
