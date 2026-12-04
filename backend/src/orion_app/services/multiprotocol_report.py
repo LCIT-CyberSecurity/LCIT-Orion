@@ -51,7 +51,7 @@ def _ipsec_section(snapshot: dict, observations: list[dict], status: str) -> str
     observed = [item for item in observations if item.get("status") == "observed"]
     if not observed:
         return ""
-    coverage = (f"{len(observed)} IKE response(s) across {len(targets)} configured target(s); "
+    coverage = (f"{_result_state(observed, status)} {len(observed)} IKE response(s) across {len(targets)} configured target(s); "
                 f"UDP {', '.join(map(str, ports)) or 'not recorded'}; IKE {', '.join(map(str, versions)) or 'not recorded'}.")
     rows = []
     for item in observed:
@@ -180,7 +180,7 @@ def _markdown_sections(snapshot: dict, outcome: dict, status: str) -> str:
         if not observed:
             observations = []
         if observed:
-            parts += ["## IPsec / IKE", "", f"{len(observed)} IKE response(s) across {len(config.get('targets') or [])} configured targets; UDP ports {ike.get('ports') or 'not recorded'}.", "",
+            parts += ["## IPsec / IKE", "", f"{_result_state(observed, status)} {len(observed)} IKE response(s) across {len(config.get('targets') or [])} configured targets; UDP ports {ike.get('ports') or 'not recorded'}.", "",
                   "Unauthenticated IKE discovery only. Silence and timeouts do not establish that no VPN is present. ESP/Child SA, authentication, PFS, and tunnel operation are not evaluated.", ""]
             rows = [(item.get("target"), item.get("port"), item.get("status"), item.get("ike_version"), item.get("exchange"), item.get("verdict"), (item.get("proposal") or {}).get("encryption"), (item.get("proposal") or {}).get("integrity"), (item.get("proposal") or {}).get("dh_group")) for item in observed]
             parts += [_md_table(("Target", "UDP", "Probe", "IKE", "Exchange", "Policy", "Encryption", "Integrity", "DH group"), rows), ""]
