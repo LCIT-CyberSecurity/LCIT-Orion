@@ -63,6 +63,17 @@ Why the boundaries are drawn there:
 Optional connectors that are not configured still have a file, left empty, so that Compose can mount it. An empty file
 means "not configured", and the feature stays disabled.
 
+## Backend container hardening
+
+The production and development Compose profiles apply the same baseline to the API, worker and scheduler:
+
+- `no-new-privileges:true` prevents privilege gain through later executable changes.
+- `cap_drop: [ALL]` leaves these non-root application processes without Linux capabilities.
+- `read_only: true` makes the container root filesystem immutable; `/tmp` is a private tmpfs for temporary files.
+- Application state remains in the explicit `/var/lib/orion` data volume. Database data remains in its separate PostgreSQL volume; this baseline does not change volume access.
+
+PostgreSQL and the static WebUI have separate runtime requirements and are not covered by this backend root-filesystem setting. Do not add capabilities to a backend container based on assumption; validate any protocol-specific need in an authorized isolated lab first. Validation of the dev baseline covered startup, API readiness and engine tests with networking disabled; it did not exercise remote probes or live connectors.
+
 ## Reading and failure behaviour
 
 `Settings` resolves each `ORION_<NAME>_FILE` at start-up through `_read_secret`:
