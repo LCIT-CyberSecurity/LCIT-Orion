@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "../test-utils";
+import { cleanup, fireEvent, render, screen, within } from "../test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { I18nProvider } from "../i18n";
@@ -67,6 +67,7 @@ describe("scan detail back button (LST-32)", () => {
   it("hides planned coverage rows without any persisted observation", async () => {
     vi.mocked(api).mockResolvedValueOnce({
       ...run,
+      ssh_observations: [{ target: "192.168.1.8", port: 22, status: "observed", verdict: "indeterminate", banner: "SSH-2.0-test", algorithms: {}, host_keys: [], fingerprints: {}, evidence: {} }],
       coverage_summary: {
         available: true, as_of: null, run_status: "completed", planned_controls: ["ipsec", "ssh"], disabled_controls: [], items_truncated: false, limitation: "",
         totals: { planned: 4, observed: 1, indeterminate: 0, not_observed: 0, pending: 3 },
@@ -80,10 +81,13 @@ describe("scan detail back button (LST-32)", () => {
     } as never);
     openRun(["/scans/r1"]);
 
-    expect(await screen.findByText("192.168.1.8")).toBeInTheDocument();
-    expect(screen.queryByText("192.168.1.99")).not.toBeInTheDocument();
-    expect(screen.queryByText("192.168.1.0")).not.toBeInTheDocument();
-    expect(screen.queryByText("192.168.1.1")).not.toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { name: "Observed scan coverage" });
+    const coverageCard = heading.closest(".card");
+    expect(coverageCard).not.toBeNull();
+    expect(within(coverageCard!).getByText("192.168.1.8")).toBeInTheDocument();
+    expect(within(coverageCard!).queryByText("192.168.1.99")).not.toBeInTheDocument();
+    expect(within(coverageCard!).queryByText("192.168.1.0")).not.toBeInTheDocument();
+    expect(within(coverageCard!).queryByText("192.168.1.1")).not.toBeInTheDocument();
   });
 
   it("shows a real SSH response and hides silent or no-service probe rows", async () => {
