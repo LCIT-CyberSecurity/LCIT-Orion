@@ -396,18 +396,6 @@ export default function RunDetail() {
         </CardContent>
       </Card>}
       {ipsecObservations.length > 0 && <IpsecObservations id="run-ipsec" observations={ipsecObservations} />}
-      {sshObservations.length > 0 && <Card id="run-ssh" className="mb-6"><CardHeader><CardTitle>SSH audit</CardTitle></CardHeader>
-        <p className="px-5 pb-3 text-xs text-muted">{t("ssh.gradeHint" as never)} {t("ssh.auditLimits" as never)}</p>
-        <DataTable rows={sshObservations} rowKey={(r) => `${r.target}:${r.port}`} columns={[
-          { key: "target", header: "Target", values: (r) => [r.target], render: (r) => r.target },
-          { key: "port", header: "TCP", values: (r) => [String(r.port)], render: (r) => r.port },
-          { key: "status", header: "Probe", values: (r) => [r.status], render: (r) => r.status === "no_service" ? t("ssh.status.noService" as never) : r.status },
-          { key: "grade", header: t("ssh.grade" as never), values: (r) => [sshGrade(r, run.findings) ?? "NOT_EVALUATED"], sort: (r) => sshGradeRank(sshGrade(r, run.findings)), render: (r) => <GradeBadge grade={sshGrade(r, run.findings)} title={t("ssh.gradeHint" as never)} /> },
-          { key: "banner", header: "Banner", values: (r) => [r.banner], render: (r) => <code className="text-xs">{r.banner || "—"}</code> },
-          { key: "fingerprints", header: "Host key fingerprints", values: (r) => Object.values(r.fingerprints).map(String), render: (r) => <code className="break-all text-xs">{Object.entries(r.fingerprints).map(([key, value]) => `${key}: ${String(value)}`).join(" · ") || "—"}</code> },
-          { key: "algorithms", header: "Observed algorithms", values: (r) => Object.values(r.algorithms).flat(), render: (r) => <span className="text-xs">{Object.entries(r.algorithms).flatMap(([k, v]) => v.map((x) => `${k}: ${x}`)).join(" · ") || "Indeterminate"}</span> },
-        ]} />
-      </Card>}
       {(Boolean((snapshot.service_identification as { enabled?: boolean } | undefined)?.enabled) || serviceObservations.length > 0 || coveragePlanned("service_identification")) && <Card id="run-services" className="mb-6"><CardHeader><CardTitle>{t("service.results" as never)}</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("service.resultsHint" as never)}</p>
         {Boolean(snapshot.service_identification) && !(snapshot.service_identification as { nse?: { enabled?: boolean } }).nse?.enabled && <p className="px-5 pb-3 text-xs text-muted">{t("nse.notExecuted" as never)}</p>}
@@ -421,6 +409,18 @@ export default function RunDetail() {
           { key: "confidence", header: t("service.confidence" as never), values: (r) => [String(r.confidence)], render: (r) => `${Math.round(r.confidence * 100)}%` },
           { key: "status", header: t("col.status"), values: (r) => [r.status], render: (r) => <Badge tone={r.status === "observed" ? "success" : r.status === "probable" ? "warning" : "neutral"}>{r.status}</Badge> },
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("run.serviceNoResults" as never)}</p>}
+      </Card>}
+      {sshObservations.length > 0 && <Card id="run-ssh" className="mb-6"><CardHeader><CardTitle>SSH audit</CardTitle></CardHeader>
+        <p className="px-5 pb-3 text-xs text-muted">{t("ssh.gradeHint" as never)} {t("ssh.auditLimits" as never)}</p>
+        <DataTable rows={sshObservations} rowKey={(r) => `${r.target}:${r.port}`} columns={[
+          { key: "target", header: "Target", values: (r) => [r.target], render: (r) => r.target },
+          { key: "port", header: "TCP", values: (r) => [String(r.port)], render: (r) => r.port },
+          { key: "status", header: "Probe", values: (r) => [r.status], render: (r) => r.status === "no_service" ? t("ssh.status.noService" as never) : r.status },
+          { key: "grade", header: t("ssh.grade" as never), values: (r) => [sshGrade(r, run.findings) ?? "NOT_EVALUATED"], sort: (r) => sshGradeRank(sshGrade(r, run.findings)), render: (r) => <GradeBadge grade={sshGrade(r, run.findings)} title={t("ssh.gradeHint" as never)} /> },
+          { key: "banner", header: "Banner", values: (r) => [r.banner], render: (r) => <code className="text-xs">{r.banner || "—"}</code> },
+          { key: "fingerprints", header: "Host key fingerprints", values: (r) => Object.values(r.fingerprints).map(String), render: (r) => <code className="break-all text-xs">{Object.entries(r.fingerprints).map(([key, value]) => `${key}: ${String(value)}`).join(" · ") || "—"}</code> },
+          { key: "algorithms", header: "Observed algorithms", values: (r) => Object.values(r.algorithms).flat(), render: (r) => <span className="text-xs">{Object.entries(r.algorithms).flatMap(([k, v]) => v.map((x) => `${k}: ${x}`)).join(" · ") || "Indeterminate"}</span> },
+        ]} />
       </Card>}
       {(Boolean((snapshot.http_fingerprinting as { enabled?: boolean } | undefined)?.enabled) || !!run.http_observations?.length || coveragePlanned("http_fingerprinting")) && <Card id="run-http-observations" className="mb-6"><CardHeader><CardTitle>{t("httpFingerprinting.title" as never)}</CardTitle></CardHeader><p className="px-5 pb-3 text-xs text-muted">{t("httpFingerprinting.limits" as never)}</p>
         {httpObservations.length ? <DataTable rows={httpObservations} rowKey={(r: HttpObservation) => `${r.target}:${r.port}:${r.scheme}`} columns={[
