@@ -90,6 +90,11 @@ The API receives database and session files; background services receive only th
 its own initialization secret. Existing PostgreSQL data keeps its current role password: `POSTGRES_PASSWORD_FILE`
 does not change a role password on an initialized volume.
 
+The dev Compose profile also runs API, worker and scheduler with `no-new-privileges`, all Linux capabilities dropped,
+a read-only container root filesystem and `/tmp` on tmpfs. The explicit `/var/lib/orion` data volume remains writable
+for application state. PostgreSQL's data volume is separate and unchanged. The validation recipe for this profile used
+a private ephemeral project and synthetic secrets; it did not touch the persistent Sandbox volumes or run network scans.
+
 To roll back code before removing the protected files, restore the original direct variables from an approved
 encrypted secret backup into `.env` with mode `0600`, restore the previous dev Compose file, validate it, then recreate
 the backend services. Do not delete `data/secrets` until rollback is verified. Never dump container environments to a
