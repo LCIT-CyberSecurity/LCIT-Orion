@@ -17,6 +17,11 @@ const run = {
     { target: "192.168.1.41", port: 22, status: "indeterminate", verdict: "indeterminate", banner: "", algorithms: {}, host_keys: [], fingerprints: {}, evidence: {} },
     { target: "192.168.1.7", port: 22, status: "observed", verdict: "compliant", banner: "OpenSSH", algorithms: {}, host_keys: [], fingerprints: {}, evidence: {} },
   ],
+  service_observations: [{
+    target: "192.168.1.7", address: "192.168.1.7", port: 22, transport: "tcp", service: "ssh",
+    product: "OpenSSH", version: "9.0", confidence: 1, status: "observed", source: "nmap",
+    observation_type: "nse", script_id: "ssh-hostkey", data: {}, output: "host key fingerprint",
+  }],
   host_discovery_observations: [],
   coverage_summary: {
     available: true, as_of: "2026-12-03T10:00:00Z", run_status: "completed",
@@ -54,5 +59,15 @@ describe("observed run coverage", () => {
     expect(within(card!).queryByText("192.168.1.41")).not.toBeInTheDocument();
     expect(within(card!).queryByText("192.168.1.0")).not.toBeInTheDocument();
     expect(within(card!).queryByText("silent.example.org")).not.toBeInTheDocument();
+  });
+
+  it("places Nmap service observations before SSH audit results", async () => {
+    render(<I18nProvider initial="en"><MemoryRouter initialEntries={["/scans/coverage-run"]}><Routes>
+      <Route path="/scans/:id" element={<RunDetail />} />
+    </Routes></MemoryRouter></I18nProvider>);
+
+    const nmap = await screen.findByRole("heading", { name: "Identified services" });
+    const ssh = screen.getByRole("heading", { name: "SSH audit" });
+    expect(nmap.compareDocumentPosition(ssh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
