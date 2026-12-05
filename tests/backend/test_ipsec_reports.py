@@ -34,24 +34,23 @@ def test_ipsec_report_includes_only_observed_replies_and_keeps_scan_limits(tmp_p
     assert "Observed IKE proposals" in html_report
 
 
-def test_ipsec_report_empty_state_and_csv_header_for_silent_probes(tmp_path: Path):
+def test_ipsec_report_silent_probes_are_not_exported(tmp_path: Path):
     observations = [
         {"target": "silent.example.test", "port": 500, "status": "timeout", "proposal": {}},
         {"target": "silent.example.test", "port": 4500, "status": "indeterminate", "proposal": {}},
     ]
 
     paths = write_ipsec_reports(observations, tmp_path, "run-2", ["html", "md", "csv"])
-    html_report, markdown_report, csv_report = [Path(path).read_text(encoding="utf-8") for path in paths]
-
-    assert "No IKE response was observed" in html_report
-    assert "UDP silence and timeouts are inconclusive" in html_report
-    assert "No IKE response was observed" in markdown_report
-    assert "silent.example.test" not in html_report + markdown_report + csv_report
+    assert len(paths) == 1 and Path(paths[0]).suffix == ".csv"
+    csv_report = Path(paths[0]).read_text(encoding="utf-8")
     assert len(list(csv.reader(io.StringIO(csv_report)))) == 1
+    assert "silent.example.test" not in csv_report
+    assert not list(tmp_path.rglob("*.html"))
+    assert not list(tmp_path.rglob("*.md"))
 
 
 @pytest.mark.parametrize("control_type", ["ipsec", "multi"])
-def test_standalone_and_multi_ipsec_paths_share_empty_report_format(tmp_path: Path, monkeypatch, control_type: str):
+def test_standalone_and_multi_ipsec_paths_hide_empty_observations(tmp_path: Path, monkeypatch, control_type: str):
     ike = {"versions": ["IKEv2"], "ports": [500], "timeout_ms": 100, "retries": 0}
     scan_settings = {"ike": ike, "policies": []}
     snapshot = {
@@ -81,9 +80,16 @@ def test_standalone_and_multi_ipsec_paths_share_empty_report_format(tmp_path: Pa
         signal.signal(signal.SIGTERM, previous_handler)
 
     outcome = json.loads(outcome_path.read_text(encoding="utf-8"))
-    files = {Path(path).suffix: Path(path).read_text(encoding="utf-8") for path in outcome["written_files"]}
     assert outcome["status"] == "completed"
-    assert "No IKE response was observed" in files[".html"]
-    assert "No IKE response was observed" in files[".md"]
-    assert len(list(csv.reader(io.StringIO(files[".csv"])))) == 1
+    report_paths = [Path(path) for path in outcome["written_files"] if Path(path).suffix in {".html", ".md", ".csv"}]
+    reports = [path.read_text(encoding="utf-8") for path in report_paths]
+    assert all("No IKE response was observed" not in report for report in reports)
+    assert all("silent.example.test" not in report for report in reports)
+    if control_type == "ipsec":
+        assert report_paths and all(path.suffix == ".csv" for path in report_paths)
+    else:
+        html_reports = [path.read_text(encoding="utf-8") for path in report_paths if path.suffix == ".html"]
+        assert len(html_reports) == 1
+        assert 'id="control-ipsec"' not in html_reports[0]
+        assert any(path.name == "ipsec-results.csv" for path in report_paths)
 
