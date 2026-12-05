@@ -66,7 +66,7 @@ describe("observed run coverage", () => {
       <Route path="/scans/:id" element={<RunDetail />} />
     </Routes></MemoryRouter></I18nProvider>);
 
-    const nmap = await screen.findByRole("heading", { name: "Identified services" });
+    const nmap = await screen.findByRole("heading", { name: "Nmap port and service observations" });
     const ssh = screen.getByRole("heading", { name: "SSH audit" });
     expect(nmap.compareDocumentPosition(ssh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
