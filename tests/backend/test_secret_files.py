@@ -114,6 +114,12 @@ def test_dev_compose_uses_service_scoped_secret_files() -> None:
     assert services["scheduler"]["secrets"] == ["database_password"]
     assert services["worker"]["environment"]["ORION_SESSION_SECRET_REQUIRED"] == "false"
     assert services["scheduler"]["environment"]["ORION_SESSION_SECRET_REQUIRED"] == "false"
+    for service_name in ("api", "worker", "scheduler"):
+        service = services[service_name]
+        assert service["security_opt"] == ["no-new-privileges:true"]
+        assert service["cap_drop"] == ["ALL"]
+        assert service["read_only"] is True
+        assert service["tmpfs"] == ["/tmp"]
     assert "DEV_DB_PASSWORD" not in repr(compose)
     assert "DEV_SESSION_SECRET" not in repr(compose)
 

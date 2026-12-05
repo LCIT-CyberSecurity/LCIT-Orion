@@ -7,6 +7,11 @@ x-backend-environment: &env
   ORION_COOKIE_SECURE: "false"
   ORION_STORAGE_ROOT: /var/lib/orion
   ORION_SESSION_SECRET_REQUIRED: "false"
+x-backend-hardening: &backend-hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
 services:
   postgres:
     image: postgres:16-alpine
@@ -22,6 +27,7 @@ services:
       interval: 3s
       retries: 20
   api:
+    <<: *backend-hardening
     build: {context: ../.., dockerfile: ops/docker/backend.Dockerfile, args: {WITH_DEV: "true"}}
     environment:
       <<: *env
@@ -34,6 +40,7 @@ services:
     ports: ["5001:8000"]
     command: sh -c "cd backend && alembic upgrade head && cd .. && uvicorn --factory orion_app.app:create_app --host 0.0.0.0 --port 8000"
   worker:
+    <<: *backend-hardening
     build: {context: ../.., dockerfile: ops/docker/backend.Dockerfile, args: {WITH_DEV: "true"}}
     environment: *env
     secrets: [database_password]
@@ -42,6 +49,7 @@ services:
     depends_on: [api]
     command: python -m orion_app.workers.worker
   scheduler:
+    <<: *backend-hardening
     build: {context: ../.., dockerfile: ops/docker/backend.Dockerfile, args: {WITH_DEV: "true"}}
     environment: *env
     secrets: [database_password]
