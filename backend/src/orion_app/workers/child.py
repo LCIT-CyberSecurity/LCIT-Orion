@@ -119,10 +119,13 @@ IPSEC_REPORT_LIMITS = (
 
 
 def write_ipsec_reports(observations: list[dict], export_dir: Path, run_id: str, formats: list[str]) -> list[str]:
-    """Write responding IKE proposals while leaving silent probes in stored scan data only."""
+    """Export responding IKE proposals; keep silent probes in stored data and CSV schema only."""
+    observed = [item for item in observations if item.get("status") == "observed"]
+    if not observed and "csv" not in formats:
+        return []
+
     root = export_dir / run_id
     root.mkdir(parents=True, exist_ok=True)
-    observed = [item for item in observations if item.get("status") == "observed"]
     targets = {str(item.get("target", "")) for item in observations if item.get("target")}
     files: list[str] = []
 
@@ -134,6 +137,8 @@ def write_ipsec_reports(observations: list[dict], export_dir: Path, run_id: str,
         return (item.get("proposal") or {}).get(key, "")
 
     for fmt in formats:
+        if not observed and fmt != "csv":
+            continue
         path = root / f"ipsec-results.{fmt}"
         if fmt == "csv":
             stream = io.StringIO(newline="")
