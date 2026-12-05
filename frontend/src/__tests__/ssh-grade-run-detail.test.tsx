@@ -13,7 +13,7 @@ const run = {
   ],
   ssh_observations: [
     { target: "192.0.2.5", port: 22, status: "observed", verdict: "non_compliant", banner: "SSH-2.0-test", algorithms: { encryption: ["aes128-cbc"] }, host_keys: [], fingerprints: {}, evidence: {} },
-    { target: "195.221.22.131", port: 22, status: "no_service", verdict: "indeterminate", banner: "", algorithms: {}, host_keys: [], fingerprints: {}, evidence: { error: "Connection refused" } },
+    { target: "192.0.2.6", port: 22, status: "no_service", verdict: "indeterminate", banner: "", algorithms: {}, host_keys: [], fingerprints: {}, evidence: { error: "Connection refused" } },
   ],
 };
 
@@ -34,7 +34,8 @@ describe("SSH grade in scan details", () => {
     expect(within(table!).getByText("D", { selector: ".security-grade" })).toHaveClass("grade-d");
     expect(within(table!).getByRole("button", { name: /Grade/ })).toBeInTheDocument();
     expect(within(table!).getAllByRole("button", { name: "Filter" }).length).toBeGreaterThan(0);
-    expect(within(table!).queryByText("195.221.22.131")).not.toBeInTheDocument();
+    expect(within(table!).getByText("192.0.2.5")).toBeInTheDocument();
+    expect(within(table!).queryByText("192.0.2.6")).not.toBeInTheDocument();
     expect(within(table!).queryByText("No SSH service responded from this probe.")).not.toBeInTheDocument();
   });
 });
