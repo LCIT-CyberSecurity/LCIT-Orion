@@ -27,7 +27,7 @@ from orion_app.services.nmap_nse import run as run_nmap_nse
 from orion_app.services.http_fingerprinting import fingerprint as fingerprint_http
 from orion_app.services.http_fingerprinting import write_report as write_http_report
 from orion_app.services.udp_discovery import probe_udp, write_report as write_udp_report
-from orion_app.services.ssh_audit import audit_target, evaluate_ssh_policy, ssh_security_grade
+from orion_app.services.ssh_audit import audit_target, evaluate_ssh_policy, select_ssh_targets, ssh_security_grade
 from tls_scanner.runner import execute_scan
 
 
@@ -35,11 +35,12 @@ def emit(name: str, data: dict) -> None:
     print(json.dumps({"event": name, **data}), flush=True)
 
 
-def scan_ssh(config: dict, cancel, emit):
+def scan_ssh(config: dict, cancel, emit, port_observations: list[dict] | None = None):
     """Bounded unauthenticated ssh-audit probes. No credentials or rate tests are used."""
     settings, policies = config["settings"], config.get("policies", [])
     observations = []
-    targets = config.get("targets", [])[:int(settings.get("max_targets", 256))]
+    targets = select_ssh_targets(config.get("targets", []), port_observations,
+                                 int(settings.get("max_targets", 256)))
     ports = settings.get("ports", [22])
     if settings.get("preset", "quick") == "quick":
         ports = ports[:1]
@@ -472,7 +473,8 @@ def main(argv: list[str]) -> int:
         outcome.ipsec_observations = observations
     ssh_config = payload["snapshot"].get("ssh")
     if ssh_config and "ssh" in payload["snapshot"].get("enabled_controls", []) and not cancel.is_set():
-        observations, _ = scan_ssh(ssh_config, cancel, emit)
+        observations, _ = scan_ssh(ssh_config, cancel, emit,
+                                   getattr(outcome, "port_observations", []))
         outcome.report_model["statistics"]["ssh_observations"] = len(observations)
         outcome.written_files.extend(write_ssh_reports(observations, Path(payload["export_dir"]), payload["run_id"],
                                                        protocol_report_formats(payload["snapshot"])))

@@ -11,6 +11,7 @@ from orion_app.services.ssh_audit import (
     evaluate_ssh_policy,
     audit_target,
     parse_ssh_audit_json,
+    select_ssh_targets,
     validate_ssh_policy,
     validate_ssh_profile,
 )
@@ -63,6 +64,19 @@ def test_ssh_profile_and_policy_limits_reject_unbounded_values():
     validate_ssh_policy(POLICY)
     with pytest.raises(ValueError):
         validate_ssh_policy({**POLICY, "minimum_rsa_bits": 0})
+
+
+def test_ssh_target_selection_prioritizes_observed_open_tcp_22_within_cap():
+    targets = [f"192.0.2.{index}" for index in range(1, 301)]
+    selected = select_ssh_targets(targets, [
+        {"target": targets[279], "port": 22, "transport": "tcp", "port_state": "open"},
+        {"target": targets[298], "port": 22, "transport": "tcp", "port_state": "open"},
+        {"target": targets[0], "port": 443, "transport": "tcp", "port_state": "open"},
+        {"target": "198.51.100.1", "port": 22, "transport": "tcp", "port_state": "open"},
+        {"target": targets[1], "port": 22, "transport": "udp", "port_state": "open"},
+    ], 3)
+    assert selected == [targets[279], targets[298], targets[0]]
+    assert select_ssh_targets(targets[:2], None, 2) == targets[:2]
 
 
 def test_docker_image_contains_ssh_audit_cli():
@@ -147,6 +161,23 @@ def test_ssh_scan_keeps_no_service_and_observed_results(monkeypatch):
     assert targets == ["192.0.2.1", "192.0.2.2"]
     assert calls == ["192.0.2.1", "192.0.2.1", "192.0.2.2"]  # one retry for the silent port, as configured
     assert [d["hosts_done"] for name, d in events if name == "host_done"] == [1, 2]
+
+
+def test_ssh_scan_audits_open_tcp_22_hosts_beyond_target_cap(monkeypatch):
+    from orion_app.workers import child
+
+    targets = [f"192.0.2.{index}" for index in range(1, 301)]
+    calls = []
+    monkeypatch.setattr(child, "audit_target", lambda target, port, timeout:
+                        calls.append(target) or {"status": "timeout", "evidence": {}})
+    config = {"settings": {"ports": [22], "max_targets": 3}, "targets": targets, "policies": []}
+    cancel = SimpleNamespace(is_set=lambda: False)
+    observations, selected = child.scan_ssh(config, cancel, lambda *_: None, [
+        {"target": targets[279], "port": 22, "transport": "tcp", "port_state": "open"},
+    ])
+    assert selected == [targets[279], *targets[:2]]
+    assert calls == selected
+    assert len(observations) == 3
 
 
 def test_ssh_reports_show_the_security_grade_in_all_formats(tmp_path):

@@ -464,6 +464,7 @@ export const en = {
   "ssh.gradeHint": "Grade relative to the selected SSH policy and observed findings.",
   "ssh.auditLimits": "Unauthenticated audit; authentication and rate-limit tests are not performed.",
   "ssh.noObservation": "No SSH handshake observation was recorded. This does not prove that no SSH service is present.",
+  "ssh.attemptSummary": "{total} probe attempts: {observed} observed, {timeout} timeouts, {noService} no service response, {error} errors. Timeouts and no service responses are inconclusive, not SSH endpoints.",
   "ssh.status.noService": "No SSH service responded from this probe.",
   "run.hosts": "hosts",
   "run.nonCompliant": "Non-compliant endpoints",

@@ -465,6 +465,7 @@ export const de: Messages = {
   "ssh.gradeHint": "Note auf Grundlage der ausgewählten SSH-Richtlinie und der beobachteten Befunde.",
   "ssh.auditLimits": "Nicht authentifizierte Prüfung; Authentifizierung und Rate-Limit-Tests werden nicht durchgeführt.",
   "ssh.noObservation": "Es wurde kein SSH-Handshake beobachtet. Dies beweist nicht, dass kein SSH-Dienst vorhanden ist.",
+  "ssh.attemptSummary": "{total} Prüfversuche: {observed} beobachtet, {timeout} Zeitüberschreitungen, {noService} keine SSH-Antwort, {error} Fehler. Zeitüberschreitungen und ausbleibende Antworten sind unbestimmt und keine SSH-Endpunkte.",
   "ssh.status.noService": "Von dieser Sonde hat kein SSH-Dienst geantwortet.",
   "run.hosts": "Hosts",
   "run.nonCompliant": "Nicht konforme Endpunkte",
