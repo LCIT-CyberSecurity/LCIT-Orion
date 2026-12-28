@@ -82,7 +82,7 @@ describe("scan detail back button (LST-32)", () => {
     openRun(["/scans/r1"]);
 
     const heading = await screen.findByRole("heading", { name: "Observed scan coverage" });
-    const coverageCard = heading.closest(".card");
+    const coverageCard = heading.closest(".card") as HTMLElement | null;
     expect(coverageCard).not.toBeNull();
     expect(within(coverageCard!).getByText("192.168.1.8")).toBeInTheDocument();
     expect(within(coverageCard!).queryByText("192.168.1.99")).not.toBeInTheDocument();
