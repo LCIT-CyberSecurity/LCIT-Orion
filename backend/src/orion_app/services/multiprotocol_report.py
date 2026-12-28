@@ -76,20 +76,23 @@ def _ssh_section(snapshot: dict, observations: list[dict], status: str) -> str:
     ports = settings.get("ports") or [22]
     if settings.get("preset", "quick") == "quick":
         ports = ports[:1]
-    observations = [item for item in observations or [] if item.get("status") == "observed"]
-    if not observations:
-        return ""
+    attempts = observations or []
+    observed = [item for item in attempts if item.get("status") == "observed"]
+    counts = {name: sum(item.get("status") == name for item in attempts)
+              for name in ("observed", "timeout", "no_service", "error")}
     cap_note = f"Target cap: {max_targets}. " if len(targets) > max_targets else ""
-    coverage = (f"{_result_state(observations, status)} {len(selected_targets)} target(s) selected; TCP {', '.join(map(str, ports))}; "
-                f"{len(observations)} SSH handshake observation(s). {cap_note}"
-                "The audit is unauthenticated and does not test credentials.")
+    coverage = (f"{_result_state(attempts, status)} {len(selected_targets)} target(s) selected; TCP {', '.join(map(str, ports))}; "
+                f"{len(attempts)} probe attempt(s): {counts['observed']} observed, {counts['timeout']} timeout, "
+                f"{counts['no_service']} no_service, {counts['error']} error. {cap_note}"
+                "The audit is unauthenticated and does not test credentials. Timeout and no_service are inconclusive and are not SSH endpoints.")
     rows = []
-    for item in observations:
+    for item in observed:
         algorithms = item.get("algorithms") or {}
         evidence = item.get("evidence") or {}
         rows.append((item.get("target"), item.get("port"), item.get("status"), evidence.get("security_grade"),
                      item.get("banner"), "; ".join(f"{key}: {', '.join(values)}" for key, values in sorted(algorithms.items()) if values)))
-    content = _table(("Target", "TCP", "Probe", "Grade", "Banner", "Observed algorithms"), rows)
+    content = (_table(("Target", "TCP", "Probe", "Grade", "Banner", "Observed algorithms"), rows)
+               if rows else '<p role="status">No SSH handshake response was observed. Silence and timeouts are inconclusive; no SSH endpoints are listed.</p>')
     return _section("control-ssh", "SSH audit", coverage, content)
 
 
@@ -187,19 +190,26 @@ def _markdown_sections(snapshot: dict, outcome: dict, status: str) -> str:
     if "ssh" in controls:
         config = snapshot.get("ssh") or {}
         settings = config.get("settings") or {}
-        observations = [item for item in outcome.get("ssh_observations") or [] if item.get("status") == "observed"]
+        attempts = outcome.get("ssh_observations") or []
+        observations = [item for item in attempts if item.get("status") == "observed"]
+        counts = {name: sum(item.get("status") == name for item in attempts)
+                  for name in ("observed", "timeout", "no_service", "error")}
         targets = config.get("targets") or []
         cap = int(settings.get("max_targets", 256))
         ports = settings.get("ports") or [22]
         if settings.get("preset", "quick") == "quick":
             ports = ports[:1]
+        coverage = (f"{_result_state(attempts, status)} Selected targets: {min(len(targets), cap)} / {len(targets)}; TCP ports {ports}; "
+                    f"{len(attempts)} probe attempt(s): {counts['observed']} observed, {counts['timeout']} timeout, "
+                    f"{counts['no_service']} no_service, {counts['error']} error.")
+        if len(targets) > cap:
+            coverage += f" The configured target cap is {cap}; coverage is partial."
+        parts += ["## SSH", "", coverage,
+                  "SSH probing is unauthenticated and bounded by the configured target cap and timeout. Timeout and no_service are inconclusive and are not SSH endpoints.", ""]
         if observations:
-            coverage = f"{_result_state(observations, status)} Selected targets: {min(len(targets), cap)} / {len(targets)}; TCP ports {ports}; {len(observations)} handshake observation(s)."
-            if len(targets) > cap:
-                coverage += f" The configured target cap is {cap}; coverage is partial."
-            parts += ["## SSH", "", coverage,
-                      "SSH probing is unauthenticated and bounded by the configured target cap and timeout.", "",
-                      _md_table(("Target", "TCP", "Probe", "Grade", "Banner"), [(item.get("target"), item.get("port"), item.get("status"), (item.get("evidence") or {}).get("security_grade"), item.get("banner")) for item in observations]), ""]
+            parts += [_md_table(("Target", "TCP", "Probe", "Grade", "Banner"), [(item.get("target"), item.get("port"), item.get("status"), (item.get("evidence") or {}).get("security_grade"), item.get("banner")) for item in observations]), ""]
+        else:
+            parts += ["No SSH handshake response was observed; no SSH endpoints are listed.", ""]
     mail = snapshot.get("mail_security") or {}
     if mail.get("enabled"):
         results = outcome.get("mail_security_results") or []

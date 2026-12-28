@@ -51,6 +51,24 @@ def validate_ssh_policy(content: dict[str, Any]) -> None:
         raise ValueError("minimum_rsa_bits must be between 1024 and 16384")
 
 
+def select_ssh_targets(targets: list[str], port_observations: list[dict[str, Any]] | None,
+                       max_targets: int) -> list[str]:
+    """Prioritize in-scope hosts with an observed open TCP/22 port within the existing cap."""
+    ordered = list(dict.fromkeys(target for target in targets if isinstance(target, str) and target))
+    scope = set(ordered)
+    open_ssh = {
+        item.get("target") for item in (port_observations or [])
+        if isinstance(item, dict)
+        and item.get("target") in scope
+        and str(item.get("port")) == "22"
+        and str(item.get("transport", "tcp")).lower() == "tcp"
+        and str(item.get("port_state", item.get("state", ""))).lower() == "open"
+    }
+    prioritized = [target for target in ordered if target in open_ssh]
+    prioritized.extend(target for target in ordered if target not in open_ssh)
+    return prioritized[:max(0, max_targets)]
+
+
 def _names(value: Any) -> list[str]:
     if isinstance(value, str):
         return [value] if value else []

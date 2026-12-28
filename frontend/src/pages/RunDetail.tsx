@@ -269,6 +269,15 @@ export default function RunDetail() {
   }) ?? [];
   const coverageControls = new Set(coverage?.planned_controls ?? []);
   const coveragePlanned = (control: RunCoverageControl) => coverageControls.has(control);
+  const sshEnabled = run.control_type === "ssh" || coveragePlanned("ssh")
+    || ((snapshot.enabled_controls as string[] | undefined)?.includes("ssh") ?? false);
+  const sshAttempts = run.ssh_observations ?? [];
+  const sshAttemptCounts = {
+    observed: sshAttempts.filter((row) => row.status === "observed").length,
+    timeout: sshAttempts.filter((row) => row.status === "timeout").length,
+    noService: sshAttempts.filter((row) => row.status === "no_service").length,
+    error: sshAttempts.filter((row) => row.status === "error").length,
+  };
   const mailConfig = snapshot.mail_security as { enabled?: boolean } | undefined;
   const mailEnabled = Boolean(run.mail_security || mailConfig?.enabled || coveragePlanned("dns_mail"));
   const coverageAnchors: Record<string, string> = {
@@ -331,7 +340,7 @@ export default function RunDetail() {
       {run.remote_probe_observations?.length ? <RemoteExposureMatrix tasks={run.remote_probe_observations} /> : null}
       <Card className="mb-6"><CardHeader><CardTitle>{t("run.controlNavigation" as never)}</CardTitle></CardHeader><CardContent className="flex flex-wrap gap-2">
         {accessPoints.length > 0 && <Button asChild variant="outline" size="sm"><a href="#run-tls">{t("run.endpointsTitle")}</a></Button>}
-        {sshObservations.length > 0 && <Button asChild variant="outline" size="sm"><a href="#run-ssh">SSH</a></Button>}
+        {(sshEnabled || sshObservations.length > 0) && <Button asChild variant="outline" size="sm"><a href="#run-ssh">SSH</a></Button>}
         {ipsecObservations.length > 0 && <Button asChild variant="outline" size="sm"><a href="#run-ipsec">IPsec / IKE</a></Button>}
         {mailEnabled && <Button asChild variant="outline" size="sm"><a href="#run-mail">{t("run.mailControl" as never)}</a></Button>}
         {(Boolean((snapshot.service_identification as { enabled?: boolean } | undefined)?.enabled) || coveragePlanned("service_identification")) && <Button asChild variant="outline" size="sm"><a href="#run-services">{t("run.serviceControl" as never)}</a></Button>}
@@ -410,9 +419,10 @@ export default function RunDetail() {
           { key: "status", header: t("col.status"), values: (r) => [r.status], render: (r) => <Badge tone={r.status === "observed" ? "success" : r.status === "probable" ? "warning" : "neutral"}>{r.status}</Badge> },
         ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("run.serviceNoResults" as never)}</p>}
       </Card>}
-      {sshObservations.length > 0 && <Card id="run-ssh" className="mb-6"><CardHeader><CardTitle>SSH audit</CardTitle></CardHeader>
+      {(sshEnabled || sshObservations.length > 0) && <Card id="run-ssh" className="mb-6"><CardHeader><CardTitle>SSH audit</CardTitle></CardHeader>
         <p className="px-5 pb-3 text-xs text-muted">{t("ssh.gradeHint" as never)} {t("ssh.auditLimits" as never)}</p>
-        <DataTable rows={sshObservations} rowKey={(r) => `${r.target}:${r.port}`} columns={[
+        <p className="px-5 pb-3 text-xs" role="status">{t("ssh.attemptSummary" as never, { total: sshAttempts.length, observed: sshAttemptCounts.observed, timeout: sshAttemptCounts.timeout, noService: sshAttemptCounts.noService, error: sshAttemptCounts.error })}</p>
+        {sshObservations.length > 0 ? <DataTable rows={sshObservations} rowKey={(r) => `${r.target}:${r.port}`} columns={[
           { key: "target", header: "Target", values: (r) => [r.target], render: (r) => r.target },
           { key: "port", header: "TCP", values: (r) => [String(r.port)], render: (r) => r.port },
           { key: "status", header: "Probe", values: (r) => [r.status], render: (r) => r.status === "no_service" ? t("ssh.status.noService" as never) : r.status },
@@ -420,7 +430,7 @@ export default function RunDetail() {
           { key: "banner", header: "Banner", values: (r) => [r.banner], render: (r) => <code className="text-xs">{r.banner || "—"}</code> },
           { key: "fingerprints", header: "Host key fingerprints", values: (r) => Object.values(r.fingerprints).map(String), render: (r) => <code className="break-all text-xs">{Object.entries(r.fingerprints).map(([key, value]) => `${key}: ${String(value)}`).join(" · ") || "—"}</code> },
           { key: "algorithms", header: "Observed algorithms", values: (r) => Object.values(r.algorithms).flat(), render: (r) => <span className="text-xs">{Object.entries(r.algorithms).flatMap(([k, v]) => v.map((x) => `${k}: ${x}`)).join(" · ") || "Indeterminate"}</span> },
-        ]} />
+        ]} /> : <p role="status" className="mx-5 mb-5 rounded-lg border border-dashed p-4 text-sm">{t("ssh.noObservation" as never)}</p>}
       </Card>}
       {(Boolean((snapshot.http_fingerprinting as { enabled?: boolean } | undefined)?.enabled) || !!run.http_observations?.length || coveragePlanned("http_fingerprinting")) && <Card id="run-http-observations" className="mb-6"><CardHeader><CardTitle>{t("httpFingerprinting.title" as never)}</CardTitle></CardHeader><p className="px-5 pb-3 text-xs text-muted">{t("httpFingerprinting.limits" as never)}</p>
         {httpObservations.length ? <DataTable rows={httpObservations} rowKey={(r: HttpObservation) => `${r.target}:${r.port}:${r.scheme}`} columns={[

@@ -108,6 +108,27 @@ describe("scan detail back button (LST-32)", () => {
     expect(screen.getByRole("link", { name: "SSH" })).toHaveAttribute("href", "#run-ssh");
     expect(screen.queryByText("192.0.2.10")).not.toBeInTheDocument();
     expect(screen.queryByText("192.0.2.11")).not.toBeInTheDocument();
+    expect(screen.getByText(/3 probe attempts: 1 observed, 1 timeouts, 1 no service response, 0 errors/i)).toBeInTheDocument();
+  });
+
+  it("shows an enabled SSH audit summary when every probe is inconclusive, without endpoint rows", async () => {
+    vi.mocked(api).mockResolvedValueOnce({
+      ...run,
+      control_type: "multi",
+      config_snapshot: { enabled_controls: ["tls", "ipsec", "ssh"] },
+      ssh_observations: [
+        { target: "192.0.2.10", port: 22, status: "timeout", verdict: "indeterminate", banner: "", algorithms: {}, host_keys: [], fingerprints: {}, evidence: {} },
+        { target: "192.0.2.11", port: 22, status: "no_service", verdict: "indeterminate", banner: "", algorithms: {}, host_keys: [], fingerprints: {}, evidence: {} },
+      ],
+    } as never);
+    openRun(["/scans/r1"]);
+
+    expect(await screen.findByRole("heading", { name: "SSH audit" })).toBeInTheDocument();
+    expect(screen.getByText(/2 probe attempts: 0 observed, 1 timeouts, 1 no service response, 0 errors/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "SSH" })).toHaveAttribute("href", "#run-ssh");
+    expect(screen.getByText(/No SSH handshake observation was recorded/i)).toBeInTheDocument();
+    expect(screen.queryByText("192.0.2.10")).not.toBeInTheDocument();
+    expect(screen.queryByText("192.0.2.11")).not.toBeInTheDocument();
   });
 
   it("opens a full endpoint page with TLS, PKI and observed port services", async () => {
@@ -165,7 +186,7 @@ describe("scan detail back button (LST-32)", () => {
     expect(document.body).toHaveTextContent("8080");
   });
 
-  it("omits navigation links for controls with no report rows", async () => {
+  it("shows enabled SSH and mail sections even when there are no observations", async () => {
     vi.mocked(api).mockResolvedValueOnce({
       ...run,
       control_type: "multi",
@@ -179,9 +200,10 @@ describe("scan detail back button (LST-32)", () => {
 
     expect(await screen.findByRole("link", { name: "Mail security" })).toHaveAttribute("href", "#run-mail");
     expect(screen.queryByRole("link", { name: "Endpoints" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "SSH" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "SSH" })).toHaveAttribute("href", "#run-ssh");
     expect(screen.queryByRole("link", { name: "IPsec / IKE" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "DNS discovery" })).toHaveAttribute("href", "/targets?tab=dns");
     expect(screen.getByText("No mail security results were recorded for this scan.")).toBeInTheDocument();
+    expect(screen.getByText(/0 probe attempts: 0 observed, 0 timeouts, 0 no service response, 0 errors/i)).toBeInTheDocument();
   });
 });

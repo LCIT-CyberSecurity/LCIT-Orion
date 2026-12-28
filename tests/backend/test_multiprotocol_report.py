@@ -45,7 +45,8 @@ def test_tls_primary_report_is_augmented_without_creating_a_second_html_report(t
 
     updated = main_report.read_text(encoding="utf-8")
     assert created == []
-    assert "control-ssh" not in updated
+    assert 'id="control-ssh"' in updated
+    assert "0 probe attempt(s)" in updated
     assert "href=\"#endpoints\"" in updated
     assert 'id="report-filter"' in updated
     assert "No SSH handshake observation was recorded" not in updated
@@ -63,7 +64,8 @@ def test_non_tls_multi_scan_creates_a_single_primary_report_in_the_export_direct
     assert report.is_file()
     html = report.read_text(encoding="utf-8")
     assert "IPsec / IKE" not in html
-    assert "SSH audit" not in html
+    assert "SSH audit" in html
+    assert "No result was recorded for this control." in html
     assert 'id="report-filter"' in html
 
 
@@ -90,6 +92,23 @@ def test_observed_protocol_results_have_distinct_evidence_and_partial_coverage()
     assert "ESP/Child SA" in sections
     assert "Selected targets: 1 / 2" in markdown
     assert "TCP ports [22, 2222]" in markdown
+
+
+def test_silent_ssh_attempts_are_summarized_without_rendering_them_as_endpoints():
+    snapshot = {"enabled_controls": ["ssh"], "ssh": {"targets": ["192.0.2.10", "192.0.2.11"],
+                "settings": {"max_targets": 2, "ports": [22]}}}
+    outcome = {"status": "completed", "ssh_observations": [
+        {"target": "192.0.2.10", "port": 22, "status": "timeout"},
+        {"target": "192.0.2.11", "port": 22, "status": "no_service"},
+    ]}
+
+    links, sections, markdown = build_sections(snapshot, outcome)
+
+    assert links == [("control-ssh", "SSH")]
+    assert "2 probe attempt(s): 0 observed, 1 timeout, 1 no_service, 0 error" in sections
+    assert "192.0.2.10" not in sections and "192.0.2.11" not in sections
+    assert "192.0.2.10" not in markdown and "192.0.2.11" not in markdown
+    assert "no SSH endpoints are listed" in markdown
 
 
 def test_html_navigation_stays_inside_report_navigation_and_escapes_observation_data(tmp_path):
