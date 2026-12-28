@@ -78,12 +78,15 @@ def write_ssh_reports(observations: list[dict], export_dir: Path, run_id: str, f
     root.mkdir(parents=True, exist_ok=True)
     files = []
     fields = ("target", "port", "status", "security_grade", "banner", "protocol_versions", "key_exchange", "encryption", "mac", "host_key", "fingerprints")
+    # Keep every probe result in the run payload/database for traceability, but reports
+    # represent only endpoints where an SSH handshake was actually observed.
+    observed = [item for item in observations if item.get("status") == "observed"]
     for fmt in formats:
         path = root / f"ssh-results.{fmt}"
         rows = [{"target": x["target"], "port": x["port"], "status": x["status"], "security_grade": (x.get("evidence") or {}).get("security_grade") or "—", "banner": x.get("banner", ""),
                  **{k: ", ".join((x.get("algorithms") or {}).get(src, [])) for k, src in (("protocol_versions", "protocol_versions"), ("key_exchange", "key_exchange"), ("encryption", "encryption"), ("mac", "mac"), ("host_key", "host_key"))},
                  "fingerprints": json.dumps(x.get("fingerprints") or {}, sort_keys=True)}
-                for x in observations]
+                for x in observed]
         if fmt == "csv":
             stream = io.StringIO(newline="")
             writer = csv.DictWriter(stream, fieldnames=fields); writer.writeheader(); writer.writerows(rows)
@@ -91,13 +94,18 @@ def write_ssh_reports(observations: list[dict], export_dir: Path, run_id: str, f
         elif fmt == "md":
             lines = ["# SSH audit results", "", "> Note is relative to the selected SSH policy and existing finding severity. Audit is unauthenticated; no password, key or rate-limit tests were performed.", "",
                      "| Target | Port | Status | Grade | Banner | Algorithms |", "|---|---:|---|---:|---|---|"]
-            lines.extend(f"| {r['target']} | {r['port']} | {r['status']} | {r['security_grade']} | {r['banner']} | {', '.join(r['key_exchange'] + r['encryption'] + r['mac'] + r['host_key'])} |" for r in rows)
+            if rows:
+                lines.extend(f"| {r['target']} | {r['port']} | {r['status']} | {r['security_grade']} | {r['banner']} | {', '.join(r['key_exchange'] + r['encryption'] + r['mac'] + r['host_key'])} |" for r in rows)
+            else:
+                lines.append("> No SSH handshake response was observed. Silence and timeouts are inconclusive; this report contains no SSH endpoints.")
             path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         elif fmt == "html":
             import html
             head = "".join(f"<th>{html.escape(k.replace('_', ' ').title())}</th>" for k in fields)
             body = "".join("<tr>" + "".join(f"<td>{html.escape(str(r.get(k, '')))}</td>" for k in fields) + "</tr>" for r in rows)
-            path.write_text("<!doctype html><meta charset='utf-8'><title>SSH audit</title><h1>SSH audit results</h1><p>Grade is relative to the selected SSH policy and existing finding severity. Unauthenticated protocol audit; no credentials or rate tests were used.</p><table><thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody></table>", encoding="utf-8")
+            content = ("<table><thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody></table>" if rows
+                       else "<p role='status'>No SSH handshake response was observed. Silence and timeouts are inconclusive; this report contains no SSH endpoints.</p>")
+            path.write_text("<!doctype html><meta charset='utf-8'><title>SSH audit</title><h1>SSH audit results</h1><p>Grade is relative to the selected SSH policy and existing finding severity. Unauthenticated protocol audit; no credentials or rate tests were used.</p>" + content, encoding="utf-8")
         else:
             continue
         files.append(str(path))
