@@ -274,6 +274,13 @@ def exposure_snapshot(db: DbSession, targets: list[Target]) -> list[dict[str, An
                                   .order_by(EndpointExposure.target_id, EndpointExposure.protocol, EndpointExposure.port, EndpointExposure.sni)).scalars()]
 
 
+def _ssh_target_addresses(target: Target) -> list[str]:
+    """Expand a selected SSH target without probing IPv4 network/broadcast addresses."""
+    if target.kind != "cidr":
+        return [target.value]
+    return [str(address) for address in ipaddress.ip_network(target.value, strict=False).hosts()]
+
+
 def build_snapshot(db: DbSession, definition: ScanDefinition, max_addresses: int) -> dict[str, Any]:
     profile_version = latest_published(db, ScanProfileVersion, ScanProfileVersion.profile_id, definition.profile_id)
     if profile_version is None:
@@ -484,8 +491,7 @@ def build_snapshot(db: DbSession, definition: ScanDefinition, max_addresses: int
                    if "ipsec" in selected else None),
         "ssh": ({"settings": copy.deepcopy(ssh_profile), "policies": policy_bundles["ssh"],
                  "targets": sorted({str(address) for target in targets
-                                     for address in (ipaddress.ip_network(target.value, strict=False)
-                                                     if target.kind == "cidr" else [target.value])
+                                     for address in _ssh_target_addresses(target)
                                      if exclusions.classify_target(str(address)) != "excluded"})}
                 if "ssh" in selected else None),
         "trust_stores": trust_stores,
