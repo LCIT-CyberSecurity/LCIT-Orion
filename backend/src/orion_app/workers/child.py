@@ -95,7 +95,13 @@ def write_ssh_reports(observations: list[dict], export_dir: Path, run_id: str, f
             lines = ["# SSH audit results", "", "> Note is relative to the selected SSH policy and existing finding severity. Audit is unauthenticated; no password, key or rate-limit tests were performed.", "",
                      "| Target | Port | Status | Grade | Banner | Algorithms |", "|---|---:|---|---:|---|---|"]
             if rows:
-                lines.extend(f"| {r['target']} | {r['port']} | {r['status']} | {r['security_grade']} | {r['banner']} | {', '.join(r['key_exchange'] + r['encryption'] + r['mac'] + r['host_key'])} |" for r in rows)
+                for row in rows:
+                    algorithm_offers = "; ".join(
+                        row[key] for key in ("key_exchange", "encryption", "mac", "host_key") if row[key]
+                    )
+                    lines.append(
+                        f"| {row['target']} | {row['port']} | {row['status']} | {row['security_grade']} | {row['banner']} | {algorithm_offers} |"
+                    )
             else:
                 lines.append("> No SSH handshake response was observed. Silence and timeouts are inconclusive; this report contains no SSH endpoints.")
             path.write_text("\n".join(lines) + "\n", encoding="utf-8")

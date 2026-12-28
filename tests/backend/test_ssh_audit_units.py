@@ -160,6 +160,8 @@ def test_ssh_reports_show_the_security_grade_in_all_formats(tmp_path):
     reports = {Path(path).suffix: Path(path).read_text(encoding="utf-8") for path in files}
     assert "security_grade" in reports[".csv"] and ",D," in reports[".csv"]
     assert "| Grade |" in reports[".md"] and "| D |" in reports[".md"]
+    assert "curve25519-sha256" in reports[".md"]
+    assert "aes128-cbc" in reports[".md"]
     assert "Security Grade" in reports[".html"] and "D" in reports[".html"]
 
 
@@ -176,6 +178,7 @@ def test_ssh_reports_exclude_no_service_and_timeout_attempts(tmp_path):
     reports = {Path(path).suffix: Path(path).read_text(encoding="utf-8") for path in files}
     for report in reports.values():
         assert "192.0.2.10" in report
+        assert "curve25519-sha256" in report
         assert "192.0.2.11" not in report
         assert "192.0.2.12" not in report
         assert "connection refused" not in report
