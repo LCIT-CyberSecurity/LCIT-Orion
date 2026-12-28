@@ -161,3 +161,38 @@ def test_ssh_reports_show_the_security_grade_in_all_formats(tmp_path):
     assert "security_grade" in reports[".csv"] and ",D," in reports[".csv"]
     assert "| Grade |" in reports[".md"] and "| D |" in reports[".md"]
     assert "Security Grade" in reports[".html"] and "D" in reports[".html"]
+
+
+def test_ssh_reports_exclude_no_service_and_timeout_attempts(tmp_path):
+    from orion_app.workers.child import write_ssh_reports
+
+    observed = {"target": "192.0.2.10", "port": 22, "status": "observed", "verdict": "non_compliant",
+                "banner": "SSH-2.0-test", "algorithms": {"key_exchange": ["curve25519-sha256"], "encryption": [], "mac": [], "host_key": []},
+                "fingerprints": {}, "evidence": {"security_grade": "D"}}
+    no_service = {"target": "192.0.2.11", "port": 22, "status": "no_service", "evidence": {"error": "connection refused"}}
+    timeout = {"target": "192.0.2.12", "port": 22, "status": "timeout", "evidence": {"error": "timed out"}}
+
+    files = write_ssh_reports([observed, no_service, timeout], tmp_path, "run-2", ["csv", "md", "html"])
+    reports = {Path(path).suffix: Path(path).read_text(encoding="utf-8") for path in files}
+    for report in reports.values():
+        assert "192.0.2.10" in report
+        assert "192.0.2.11" not in report
+        assert "192.0.2.12" not in report
+        assert "connection refused" not in report
+        assert "timed out" not in report
+
+
+def test_ssh_reports_with_only_silent_attempts_have_no_endpoint_rows(tmp_path):
+    from orion_app.workers.child import write_ssh_reports
+
+    attempts = [
+        {"target": "192.0.2.11", "port": 22, "status": "no_service", "evidence": {"error": "connection refused"}},
+        {"target": "192.0.2.12", "port": 22, "status": "timeout", "evidence": {"error": "timed out"}},
+    ]
+    files = write_ssh_reports(attempts, tmp_path, "run-3", ["csv", "md", "html"])
+    reports = {Path(path).suffix: Path(path).read_text(encoding="utf-8") for path in files}
+    assert len(reports[".csv"].splitlines()) == 1
+    assert "192.0.2.11" not in reports[".csv"] and "192.0.2.12" not in reports[".csv"]
+    assert "No SSH handshake response was observed" in reports[".md"]
+    assert "No SSH handshake response was observed" in reports[".html"]
+    assert "192.0.2.11" not in reports[".md"] and "192.0.2.12" not in reports[".html"]
